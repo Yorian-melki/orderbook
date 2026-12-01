@@ -2,6 +2,8 @@
 #define MATCHING_ENGINE_HPP
 
 #include "order_book.hpp"
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace orderbook {
@@ -14,31 +16,75 @@ struct Trade {
     uint32_t quantity;
 };
 
+// Why an incoming order was refused. A refused order produces no trade and
+// leaves the book unchanged.
+enum class RejectReason {
+    None,
+    DuplicateId,   // an order with the same ID is currently resting in the book
+    ZeroQuantity,  // quantity == 0
+    InvalidPrice   // limit order whose price is not a finite number > 0
+};
+
+// Result of processing one incoming order.
+struct ExecutionReport {
+    bool accepted = true;
+    RejectReason reason = RejectReason::None;
+    std::vector<Trade> trades;  // in execution order
+    uint32_t rested_quantity = 0; // limit remainder placed on the book
+};
+
 class MatchingEngine {
 public:
-    // Process an incoming order
-    // Returns a vector of trades that occurred
-    std::vector<Trade> process_order(Order order) {
-        std::vector<Trade> trades;
-        order.timestamp = std::chrono::steady_clock::now();
-
-        if (order.type == OrderType::Market) {
-            trades = match_market_order(order);
-        } else if (order.type == OrderType::Limit) {
-            trades = match_limit_order(order);
+    // Process an incoming order.
+    // Validation happens BEFORE any matching, so a refused order never trades.
+    // Cost of an accepted order: O(F) for F fills (each fill is O(1) average:
+    // best level is begin(), the filled order is removed through the hash
+    // index) plus O(log L) if a limit remainder is placed on the book.
+    ExecutionReport process_order(Order order) {
+        ExecutionReport report;
+        if (order.quantity == 0) {
+            return reject(report, RejectReason::ZeroQuantity);
+        }
+        if (order.type == OrderType::Limit &&
+            !(std::isfinite(order.price) && order.price > 0.0)) {
+            return reject(report, RejectReason::InvalidPrice);
+        }
+        if (book_.contains(order.id)) {
+            return reject(report, RejectReason::DuplicateId);
         }
 
-        return trades;
+        order.timestamp = std::chrono::steady_clock::now();
+
+        if (order.side == Side::Buy) {
+            match(order, report.trades,
+                  [&] { return book_.best_ask_price(); },
+                  [&] { return book_.get_best_ask(); },
+                  [](double limit, double best) { return limit >= best; });
+        } else {
+            match(order, report.trades,
+                  [&] { return book_.best_bid_price(); },
+                  [&] { return book_.get_best_bid(); },
+                  [](double limit, double best) { return limit <= best; });
+        }
+
+        // Limit: the remainder rests on the book. Market: the remainder is
+        // dropped (immediate-or-cancel behaviour, never placed on the book).
+        if (order.type == OrderType::Limit && order.quantity > 0) {
+            book_.add_order(order); // cannot fail: ID checked above, and
+                                    // matching never adds IDs to the book
+            report.rested_quantity = order.quantity;
+        }
+        return report;
     }
 
-    // Cancel an existing order
+    // Cancel an existing order. O(1) average.
     bool cancel_order(uint64_t order_id) {
         return book_.cancel_order(order_id);
     }
 
     // Access to book state (for testing/display)
     const OrderBook& book() const { return book_; }
-    
+
     bool has_bids() const { return book_.has_bids(); }
     bool has_asks() const { return book_.has_asks(); }
     std::optional<double> best_bid() const { return book_.best_bid_price(); }
@@ -47,84 +93,32 @@ public:
 private:
     OrderBook book_;
 
-    // Match a market order against the book
-    std::vector<Trade> match_market_order(Order& order) {
-        std::vector<Trade> trades;
-
-        if (order.side == Side::Buy) {
-            // Buy market order: match against asks (sellers)
-            while (order.quantity > 0 && book_.has_asks()) {
-                auto best_ask = book_.get_best_ask();
-                if (!best_ask) break;
-
-                Order& resting = best_ask->get();
-                Trade trade = execute_trade(order, resting);
-                trades.push_back(trade);
-            }
-        } else {
-            // Sell market order: match against bids (buyers)
-            while (order.quantity > 0 && book_.has_bids()) {
-                auto best_bid = book_.get_best_bid();
-                if (!best_bid) break;
-
-                Order& resting = best_bid->get();
-                Trade trade = execute_trade(order, resting);
-                trades.push_back(trade);
-            }
-        }
-
-        // Any unfilled market order quantity is lost (no book placement)
-        return trades;
+    static ExecutionReport& reject(ExecutionReport& r, RejectReason why) {
+        r.accepted = false;
+        r.reason = why;
+        return r;
     }
 
-    // Match a limit order against the book, then place remainder
-    std::vector<Trade> match_limit_order(Order& order) {
-        std::vector<Trade> trades;
-
-        if (order.side == Side::Buy) {
-            // Buy limit: match against asks if price >= best ask
-            while (order.quantity > 0 && book_.has_asks()) {
-                auto best_ask_price = book_.best_ask_price();
-                if (!best_ask_price || order.price < *best_ask_price) {
-                    break; // Can't match: our buy price is below best ask
-                }
-
-                auto best_ask = book_.get_best_ask();
-                if (!best_ask) break;
-
-                Order& resting = best_ask->get();
-                Trade trade = execute_trade(order, resting);
-                trades.push_back(trade);
+    // Match against the opposite side while the order has quantity, the
+    // opposite side is not empty, and (for a limit order) the price crosses.
+    template <typename BestPrice, typename BestOrder, typename Crosses>
+    void match(Order& incoming, std::vector<Trade>& trades,
+               BestPrice best_price, BestOrder best_order, Crosses crosses) {
+        while (incoming.quantity > 0) {
+            std::optional<double> best = best_price();
+            if (!best) break; // opposite side empty
+            if (incoming.type == OrderType::Limit && !crosses(incoming.price, *best)) {
+                break;
             }
-        } else {
-            // Sell limit: match against bids if price <= best bid
-            while (order.quantity > 0 && book_.has_bids()) {
-                auto best_bid_price = book_.best_bid_price();
-                if (!best_bid_price || order.price > *best_bid_price) {
-                    break; // Can't match: our sell price is above best bid
-                }
-
-                auto best_bid = book_.get_best_bid();
-                if (!best_bid) break;
-
-                Order& resting = best_bid->get();
-                Trade trade = execute_trade(order, resting);
-                trades.push_back(trade);
-            }
+            Order& resting = best_order()->get();
+            trades.push_back(execute_trade(incoming, resting));
         }
-
-        // Place any remaining quantity on the book
-        if (order.quantity > 0) {
-            book_.add_order(order);
-        }
-
-        return trades;
     }
 
-    // Execute a trade between incoming order and resting order
+    // Execute a trade between the incoming order and the best resting order.
+    // The trade happens at the resting order's price.
     Trade execute_trade(Order& incoming, Order& resting) {
         uint32_t fill_qty = std::min(incoming.quantity, resting.quantity);
-        double fill_price = resting.price; // Price-time priority: resting order's price
 
         Trade trade;
         if (incoming.side == Side::Buy) {
@@ -134,20 +128,15 @@ private:
             trade.buy_order_id = resting.id;
             trade.sell_order_id = incoming.id;
         }
-        trade.price = fill_price;
+        trade.price = resting.price;
         trade.quantity = fill_qty;
 
-        // Update quantities
         incoming.quantity -= fill_qty;
-        resting.quantity -= fill_qty;
+        resting.quantity -= fill_qty; // in place: keeps its queue position
 
-        // Remove or update resting order
         if (resting.quantity == 0) {
-            book_.cancel_order(resting.id);
-        } else {
-            book_.modify_quantity(resting.id, resting.quantity);
+            book_.cancel_order(resting.id); // O(1) average removal
         }
-
         return trade;
     }
 };

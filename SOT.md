@@ -17,16 +17,16 @@ https://github.com/Yorian-melki/orderbook
 | src/order.hpp | ✓ |
 | src/order_book.hpp | ✓ |
 | src/matching_engine.hpp | ✓ |
-| src/tests.cpp | ✓ 5/5 pass |
-| src/benchmark.cpp | ✓ 166ns median |
+| src/tests.cpp | ✓ 14/14 pass (O3 and ASan/UBSan) |
+| src/benchmark.cpp | ✓ batched: add 82.5 / match 130.4 / cancel 204.0 ns (see results/bench5_M1.txt) |
 | README.md | ✓ |
 
 ## Proof Delivered
 | Proof | Target | Actual |
 |-------|--------|--------|
-| Correctness | 5 tests | 5/5 pass |
-| Latency (median) | ≤10 μs | 0.166 μs |
-| Latency (P99) | ≤50 μs | 0.334 μs |
+| Correctness | tests | 14/14 pass, incl. 200,000 random ops vs reference model |
+| Latency (median, batched) | ≤10 μs | add 82.5 ns, match 130.4 ns, cancel 204.0 ns |
+| Latency (P99) | n/a | not measured (batched timing cannot give a per-op P99) |
 | Understanding | README | Architecture + trade-offs |
 
 ## Environment
@@ -34,7 +34,7 @@ https://github.com/Yorian-melki/orderbook
 |------|-------|
 | OS | macOS arm64 |
 | Compiler | Apple clang 15.0.0 |
-| Hardware | Apple Silicon M-series |
+| Hardware | Apple M1 |
 
 ## Next Phase
 Use this project to apply to quant internships.
@@ -46,7 +46,8 @@ Use this project to apply to quant internships.
 | Create order.hpp | ✓ compiles |
 | Create order_book.hpp | ✓ compiles |
 | Create matching_engine.hpp | ✓ compiles |
-| Create tests.cpp | ✓ 5/5 pass |
-| Create benchmark.cpp | ✓ 166ns |
+| Create tests.cpp | ✓ 5/5 pass (v1) |
+| Create benchmark.cpp | ✓ v1 per-op timing (superseded) |
 | Create README.md | ✓ complete |
 | Push to GitHub | ✓ public |
+| Fix duplicate-ID bug, O(1) cancel, batched benchmark (branch fix/correctness, 2026-12-01) | ✓ 14/14 tests |

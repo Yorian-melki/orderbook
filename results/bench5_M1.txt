@@ -1,0 +1,44 @@
+date: 2026-12-01 15:40 CET
+commit base: e9d6955 + working tree of branch fix/correctness
+machine: Apple M1, 8 GB RAM, macOS 14.2.1, power: 'AC Power'
+compiler: Apple clang version 15.0.0 (clang-1500.3.9.4)
+build: clang++ -std=c++17 -Wall -Wextra -Werror -O3 -DNDEBUG src/benchmark.cpp -o build/benchmark
+command: make bench5   (= python3 scripts/bench5.py ./build/benchmark 5)
+
+run 1: CLOCK timebase=125/3 ns_per_tick=41.67 min_nonzero_step_ns=41 read_cost_ns=20.6
+run 1: RESULT add        median_ns_per_op=82.9 mean_ns_per_op=87.8 samples=1000 batch=100 ops=100000
+run 1: RESULT match      median_ns_per_op=120.8 mean_ns_per_op=160.2 samples=1000 batch=100 ops=100000
+run 1: RESULT cancel     median_ns_per_op=156.2 mean_ns_per_op=212.3 samples=1000 batch=100 ops=100000
+run 1: RESULT cancel_seq median_ns_per_op=60.8 mean_ns_per_op=70.3 samples=1000 batch=100 ops=100000
+run 1: CHECKS add:0_trades,100000_resting match:100000_trades,book_empty cancel:100000_ok,book_empty cancel_seq:100000_ok,book_empty sink=600000
+run 2: CLOCK timebase=125/3 ns_per_tick=41.67 min_nonzero_step_ns=41 read_cost_ns=17.9
+run 2: RESULT add        median_ns_per_op=82.3 mean_ns_per_op=88.3 samples=1000 batch=100 ops=100000
+run 2: RESULT match      median_ns_per_op=149.8 mean_ns_per_op=187.6 samples=1000 batch=100 ops=100000
+run 2: RESULT cancel     median_ns_per_op=189.6 mean_ns_per_op=244.0 samples=1000 batch=100 ops=100000
+run 2: RESULT cancel_seq median_ns_per_op=60.4 mean_ns_per_op=73.9 samples=1000 batch=100 ops=100000
+run 2: CHECKS add:0_trades,100000_resting match:100000_trades,book_empty cancel:100000_ok,book_empty cancel_seq:100000_ok,book_empty sink=600000
+run 3: CLOCK timebase=125/3 ns_per_tick=41.67 min_nonzero_step_ns=41 read_cost_ns=17.7
+run 3: RESULT add        median_ns_per_op=82.5 mean_ns_per_op=88.7 samples=1000 batch=100 ops=100000
+run 3: RESULT match      median_ns_per_op=130.4 mean_ns_per_op=168.9 samples=1000 batch=100 ops=100000
+run 3: RESULT cancel     median_ns_per_op=204.0 mean_ns_per_op=271.8 samples=1000 batch=100 ops=100000
+run 3: RESULT cancel_seq median_ns_per_op=58.8 mean_ns_per_op=77.6 samples=1000 batch=100 ops=100000
+run 3: CHECKS add:0_trades,100000_resting match:100000_trades,book_empty cancel:100000_ok,book_empty cancel_seq:100000_ok,book_empty sink=600000
+run 4: CLOCK timebase=125/3 ns_per_tick=41.67 min_nonzero_step_ns=41 read_cost_ns=18.0
+run 4: RESULT add        median_ns_per_op=82.1 mean_ns_per_op=88.2 samples=1000 batch=100 ops=100000
+run 4: RESULT match      median_ns_per_op=132.3 mean_ns_per_op=232.2 samples=1000 batch=100 ops=100000
+run 4: RESULT cancel     median_ns_per_op=224.2 mean_ns_per_op=285.3 samples=1000 batch=100 ops=100000
+run 4: RESULT cancel_seq median_ns_per_op=57.5 mean_ns_per_op=67.0 samples=1000 batch=100 ops=100000
+run 4: CHECKS add:0_trades,100000_resting match:100000_trades,book_empty cancel:100000_ok,book_empty cancel_seq:100000_ok,book_empty sink=600000
+run 5: CLOCK timebase=125/3 ns_per_tick=41.67 min_nonzero_step_ns=41 read_cost_ns=18.1
+run 5: RESULT add        median_ns_per_op=82.5 mean_ns_per_op=88.1 samples=1000 batch=100 ops=100000
+run 5: RESULT match      median_ns_per_op=119.6 mean_ns_per_op=216.9 samples=1000 batch=100 ops=100000
+run 5: RESULT cancel     median_ns_per_op=242.7 mean_ns_per_op=303.0 samples=1000 batch=100 ops=100000
+run 5: RESULT cancel_seq median_ns_per_op=62.1 mean_ns_per_op=84.0 samples=1000 batch=100 ops=100000
+run 5: CHECKS add:0_trades,100000_resting match:100000_trades,book_empty cancel:100000_ok,book_empty cancel_seq:100000_ok,book_empty sink=600000
+
+SUMMARY over 5 runs (ns per operation)
+scenario    median-of-medians   medians min..max  median of means   means min..max
+add                      82.5     82.1..82.9                 88.2    87.8..88.7   
+match                   130.4    119.6..149.8               187.6   160.2..232.2  
+cancel                  204.0    156.2..242.7               271.8   212.3..303.0  
+cancel_seq               60.4     57.5..62.1                 73.9    67.0..84.0   
