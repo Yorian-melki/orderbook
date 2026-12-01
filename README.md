@@ -27,12 +27,15 @@ How to read it:
   of 100 operations per scenario. "Median" is the median of those 1,000
   per-batch averages; "mean" is total time / 100,000.
 - **No per-operation P99.** Averaging over 100 operations hides single slow
-  operations, so no tail-latency figure is claimed.
+  operations, so no tail-latency figure is claimed. (Timing operations one by
+  one with this clock would still catch slow outliers of several microseconds,
+  but only to the nearest 41.67 ns tick; that is not done here.)
 - **Warm-up.** Each scenario runs once untimed on a fresh engine, then once timed
   on another fresh engine. Orders are built before the clock starts.
 - **Scenario details** (each one checks its own result and aborts if wrong):
   - *Add*: buys at 100..199 and sells at 300..399 alternate, so nothing ever
-    crosses; the book grows from 0 to 100,000 orders on 200 levels. Check: 0 trades.
+    crosses; the book grows from 0 to 100,000 orders on 100 levels (50 bid
+    levels 100, 102 .. 198 and 50 ask levels 301, 303 .. 399). Check: 0 trades.
   - *Match*: 100,000 resting sells of 10 lots on 100 levels (placed untimed),
     then 100,000 timed buys of 10 lots at 1000. Each buy fills exactly one
     resting order and nothing rests. Timed work includes the `std::vector<Trade>`
@@ -42,8 +45,9 @@ How to read it:
     Check: every cancel succeeds, empty book.
 - **Cancel is O(1) but slower than add.** Random-order cancels touch 100,000
   orders scattered in memory; insertion-order cancels walk memory in the order
-  it was allocated. Same code, 204.0 vs 60.4 ns: the gap comes from the memory
-  access pattern (cache misses), not from the number of steps.
+  it was allocated. Same code, two books built the same way, 204.0 vs 60.4 ns.
+  The number of steps is the same, so the likely cause is the memory access
+  pattern (cache misses); cache misses were not counted with hardware counters.
 - **Noise.** Laptop, no core pinning, other applications open. The spread column shows run-to-run variation; the match and
   random-cancel numbers vary most.
 - **Scope.** Matching logic only: no network, no message parsing, no
@@ -93,7 +97,7 @@ MatchingEngine
 
 ## Design decisions
 
-### `std::map` (red-black tree) for price levels
+### `std::map` (in practice a red-black tree) for price levels
 Prices stay sorted, the best level is `begin()`, and finding a level is
 O(log L) guaranteed. Cost: one heap node per level and pointer chasing, which
 is cache-unfriendly. Alternative: a flat array indexed by price tick (O(1)
@@ -119,7 +123,9 @@ cancel needs no search in the price map either.
 15 / libc++, arm64): one list node of 56 bytes (`sizeof(Order)` = 40 plus two
 pointers) and one hash node of 56 bytes, each rounded to 64 bytes by the
 allocator, plus the hash bucket array (8 bytes per bucket). A new price level
-adds a 64-byte map node. A trade allocates the 32-byte `std::vector<Trade>` buffer.
+adds a 64-byte map node. An order that trades allocates a `std::vector<Trade>`
+buffer: 32 bytes for the first fill, then the vector reallocates as it doubles
+(64, 128 bytes ...) if the same order has more fills.
 
 ## Building and testing
 
@@ -136,7 +142,8 @@ partial fill keeping queue position, limit remainder resting, market order
 sweeping levels and dropping its remainder, cancel (including an emptied level
 and unknown IDs), cancel in the middle of a queue, duplicate-ID rejection
 before matching, invalid quantity and price, and 200,000 random operations
-compared trade by trade and level by level with a slow reference model.
+compared with a slow reference model (every trade and the order count after
+each operation; every queue of every level every 1,000 operations).
 
 ## Limitations
 

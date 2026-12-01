@@ -183,26 +183,32 @@ static void test_cancel_middle_keeps_fifo() {
 }
 
 // 12. Duplicate ID: refused BEFORE matching. No trade, book unchanged.
-//     (Old bug: order crossed, then its remainder was silently dropped.)
+//     Old bug (commit e9d6955), on this exact scenario: the new order 7 traded
+//     4 lots with order 8, then its 6-lot remainder could not rest (ID 7 still
+//     resting) and was silently dropped.
 static void test_duplicate_id_rejected() {
     MatchingEngine e;
-    e.process_order(limit(7, Side::Buy, 100.0, 4));   // order 7 resting
-    e.process_order(limit(8, Side::Buy, 99.0, 10));
-    auto r = e.process_order(limit(7, Side::Sell, 99.0, 10)); // would cross 4 + 6
+    e.process_order(limit(7, Side::Buy, 98.0, 4));    // order 7 resting, does not cross 99
+    e.process_order(limit(8, Side::Buy, 100.0, 4));
+    auto r = e.process_order(limit(7, Side::Sell, 99.0, 10)); // would trade 4 with order 8
     CHECK(!r.accepted && r.reason == RejectReason::DuplicateId);
     CHECK(r.trades.empty() && r.rested_quantity == 0);
-    CHECK((e.book().queue_at(Side::Buy, 100.0) == Queue{{7, 4}}));
-    CHECK((e.book().queue_at(Side::Buy, 99.0) == Queue{{8, 10}}));
+    CHECK((e.book().queue_at(Side::Buy, 98.0) == Queue{{7, 4}}));
+    CHECK((e.book().queue_at(Side::Buy, 100.0) == Queue{{8, 4}}));
     CHECK(!e.has_asks() && e.book().order_count() == 2);
     // Same for a market order with a resting ID.
     auto rm = e.process_order(market(8, Side::Sell, 1));
     CHECK(!rm.accepted && rm.reason == RejectReason::DuplicateId && rm.trades.empty());
     CHECK(e.book().order_count() == 2);
-    // Once order 7 has left the book, its ID can be used again.
+    // Once an order has left the book (cancelled or fully filled), its ID can be used again.
     CHECK(e.cancel_order(7));
     auto r2 = e.process_order(limit(7, Side::Sell, 101.0, 1));
     CHECK(r2.accepted && r2.trades.empty() && r2.rested_quantity == 1);
-    std::puts("PASS 12 duplicate resting ID rejected before matching, book unchanged");
+    auto r3 = e.process_order(limit(9, Side::Sell, 100.0, 4)); // fully fills order 8
+    CHECK(r3.trades.size() == 1 && r3.trades[0].buy_order_id == 8 && !e.book().contains(8));
+    auto r4 = e.process_order(limit(8, Side::Buy, 90.0, 2));   // reuse ID 8 after its fill
+    CHECK(r4.accepted && r4.trades.empty() && r4.rested_quantity == 2);
+    std::puts("PASS 12 duplicate resting ID rejected before matching; ID reusable after cancel or fill");
 }
 
 // 13. Invalid input: zero quantity, non-positive or non-finite limit price.
@@ -226,8 +232,9 @@ static void test_invalid_orders_rejected() {
 }
 
 // 14. Randomised check against a slow, obviously-correct reference model:
-//     200,000 random limit / market / cancel operations, comparing every trade
-//     and the full book state.
+//     200,000 random limit / market / cancel operations. After every operation:
+//     acceptance, reject reason, every trade, rested quantity and order count
+//     are compared. Every 1,000 operations: every queue of every level.
 struct RefOrder { uint64_t id; Side side; double price; uint32_t qty; uint64_t seq; };
 struct RefBook {
     std::vector<RefOrder> rest;

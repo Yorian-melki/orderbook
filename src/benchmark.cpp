@@ -58,7 +58,8 @@ static std::vector<double> run_batched(Op&& op) {
 
 // Scenario 1: PURE ADD. Buys at 100..199, sells at 300..399: they never cross,
 // so every operation only places an order (book grows from 0 to 100,000
-// orders over 200 price levels). Self-check: 0 trades.
+// orders over 100 price levels: buys use even i, so bids sit on 100, 102 ..
+// 198; sells use odd i, so asks sit on 301, 303 .. 399). Self-check: 0 trades.
 static std::vector<double> scenario_add() {
     std::vector<Order> orders(N);
     for (int i = 0; i < N; ++i) {
