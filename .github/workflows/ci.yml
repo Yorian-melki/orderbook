@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: gcc-release
+            cxx: g++
+            type: Release
+            sanitizer: ""
+            werror: "OFF"
+          - name: clang-release
+            cxx: clang++
+            type: Release
+            sanitizer: ""
+            werror: "ON"
+          - name: clang-asan-ubsan
+            cxx: clang++
+            type: Debug
+            sanitizer: address
+            werror: "ON"
+          - name: clang-tsan
+            cxx: clang++
+            type: Debug
+            sanitizer: thread
+            werror: "ON"
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -S . -B build
+          -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          -DCMAKE_BUILD_TYPE=${{ matrix.type }}
+          -DSANITIZER=${{ matrix.sanitizer }}
+          -DWERROR=${{ matrix.werror }}
+      - name: Build
+        run: cmake --build build -j 4
+      - name: Test
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          # High ASLR entropy on recent Ubuntu kernels can break TSan's memory layout.
+          if [ "${{ matrix.sanitizer }}" = "thread" ]; then sudo sysctl vm.mmap_rnd_bits=28; fi
+          ctest --test-dir build --output-on-failure
+      - name: Smoke benchmark (not a performance claim, shared CI runner)
+        if: matrix.name == 'clang-release'
+        run: |
+          ./build/feed_handler gen build/ci.itch 200000 20 1
+          ./build/feed_handler bench build/ci.itch 500000
