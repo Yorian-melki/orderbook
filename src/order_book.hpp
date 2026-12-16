@@ -64,6 +64,26 @@ public:
         return true;
     }
 
+    // Remove `qty` shares from a resting order, keeping its queue position
+    // (market-data partial cancel / partial execution). If the order reaches
+    // zero shares it is removed. Returns false if the ID is unknown or qty
+    // exceeds the remaining shares (book unchanged). O(1) average.
+    bool reduce_order(uint64_t order_id, uint32_t qty) {
+        auto loc_it = order_locations_.find(order_id);
+        if (loc_it == order_locations_.end()) return false;
+        Order& o = *loc_it->second.order;
+        if (qty > o.quantity) return false;
+        if (qty == o.quantity) return cancel_order(order_id);
+        o.quantity -= qty;
+        return true;
+    }
+
+    // Read-only access to a resting order, nullptr if absent. O(1) average.
+    const Order* find(uint64_t order_id) const {
+        auto it = order_locations_.find(order_id);
+        return it == order_locations_.end() ? nullptr : &*it->second.order;
+    }
+
     // True if an order with this ID is currently resting in the book. O(1) average.
     bool contains(uint64_t order_id) const {
         return order_locations_.count(order_id) != 0;
@@ -98,6 +118,17 @@ public:
     // Number of price levels on each side. O(1).
     size_t bid_level_count() const { return bids_.size(); }
     size_t ask_level_count() const { return asks_.size(); }
+
+    // Inspection helper for tests: total resting quantity on one side. O(n).
+    uint64_t side_quantity(Side side) const {
+        uint64_t total = 0;
+        auto sum = [&](const auto& levels) {
+            for (const auto& lvl : levels)
+                for (const Order& o : lvl.second) total += o.quantity;
+        };
+        if (side == Side::Buy) sum(bids_); else sum(asks_);
+        return total;
+    }
 
     // Inspection helper for tests: (ID, quantity) of the orders queued at one
     // price, in queue order. O(log L + k). Empty if the level does not exist.

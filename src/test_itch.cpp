@@ -1,0 +1,280 @@
+// Tests for the ITCH 5.0 decoder, the synthetic generator and the feed
+// handler (single-thread and producer/consumer through the SPSC queue).
+#include "feed.hpp"
+#include "itch.hpp"
+#include "itch_gen.hpp"
+#include "spsc_queue.hpp"
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <thread>
+#include <vector>
+
+using namespace orderbook;
+using namespace orderbook::itch;
+
+static int g_checks = 0;
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        ++g_checks;                                                          \
+        if (!(cond)) {                                                       \
+            std::fprintf(stderr, "CHECK FAILED %s:%d: %s\n", __FILE__,       \
+                         __LINE__, #cond);                                   \
+            std::exit(1);                                                    \
+        }                                                                    \
+    } while (0)
+
+// Records the last message of each kind.
+struct Capture : NullHandler {
+    SystemEvent se{}; StockDirectory sd{}; AddOrder add{}; OrderExecuted ex{};
+    OrderCancel cx{}; OrderDelete dl{}; OrderReplace rp{}; Trade tr{};
+    int n = 0, other = 0;
+    void on_system_event(const SystemEvent& m) { se = m; ++n; }
+    void on_stock_directory(const StockDirectory& m) { sd = m; ++n; }
+    void on_add(const AddOrder& m) { add = m; ++n; }
+    void on_executed(const OrderExecuted& m) { ex = m; ++n; }
+    void on_cancel(const OrderCancel& m) { cx = m; ++n; }
+    void on_delete(const OrderDelete& m) { dl = m; ++n; }
+    void on_replace(const OrderReplace& m) { rp = m; ++n; }
+    void on_trade(const Trade& m) { tr = m; ++n; }
+    void on_other(const Header&) { ++other; }
+};
+
+// 1. Hand-written bytes of an Add Order, laid out from the spec's offset
+//    table (independent of our encoder).
+static void test_golden_add_order() {
+    const std::uint8_t msg[36] = {
+        'A',
+        0x00, 0x07,                               // stock locate 7
+        0x00, 0x02,                               // tracking 2
+        0x00, 0x00, 0x1D, 0x0B, 0x5C, 0x8A,       // ts = 0x1D0B5C8A ns
+        0, 0, 0, 0, 0, 0, 0x30, 0x39,             // ref 12345
+        'S',
+        0x00, 0x00, 0x01, 0x2C,                   // 300 shares
+        'A', 'A', 'P', 'L', ' ', ' ', ' ', ' ',
+        0x00, 0x1A, 0xB3, 0xF0,                   // price 1,750,000 = $175.0000
+    };
+    Capture c;
+    CHECK(parse_message(msg, sizeof msg, c) == ParseStatus::Ok);
+    CHECK(c.add.h.type == 'A' && c.add.h.locate == 7 && c.add.h.tracking == 2);
+    CHECK(c.add.h.timestamp == 0x1D0B5C8AULL);
+    CHECK(c.add.ref == 12345 && c.add.side == 'S' && c.add.shares == 300);
+    CHECK(std::memcmp(c.add.stock, "AAPL    ", 8) == 0);
+    CHECK(c.add.price == 1'750'000 && !c.add.has_mpid);
+    std::uint8_t enc[64];
+    CHECK(write_add(enc, 7, 0x1D0B5C8AULL, 12345, 'S', 300, "AAPL", 1'750'000) == 36);
+    enc[3] = 0x00; enc[4] = 0x02;  // encoder writes tracking 0 by default
+    CHECK(std::memcmp(enc, msg, 36) == 0);
+    std::puts("PASS 1  golden Add Order bytes decode, encoder reproduces them");
+}
+
+// 2. Every encoder round-trips and its length matches the spec table.
+static void test_roundtrip_all_types() {
+    std::uint8_t b[64];
+    Capture c;
+    const std::uint64_t ts = 34'200'000'000'123ULL;  // 09:30:00.000000123
+    std::size_t n;
+
+    n = write_system_event(b, ts, 'Q');
+    CHECK(n == message_length('S') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.se.event_code == 'Q' && c.se.h.timestamp == ts);
+
+    n = write_stock_directory(b, 42, ts, "MSFT");
+    CHECK(n == message_length('R') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.sd.h.locate == 42 && std::memcmp(c.sd.stock, "MSFT    ", 8) == 0 && c.sd.round_lot_size == 100);
+
+    n = write_add(b, 3, ts, 0xFFFFFFFFFFULL, 'B', 4'000'000'000u, "X", 0xFFFFFFFFu, "ABCD");
+    CHECK(n == message_length('F') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.add.h.type == 'F' && c.add.has_mpid && std::memcmp(c.add.mpid, "ABCD", 4) == 0);
+    CHECK(c.add.ref == 0xFFFFFFFFFFULL && c.add.shares == 4'000'000'000u && c.add.price == 0xFFFFFFFFu);
+
+    n = write_executed(b, 3, ts, 99, 50, 777);
+    CHECK(n == message_length('E') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.ex.ref == 99 && c.ex.shares == 50 && c.ex.match == 777 && !c.ex.with_price);
+
+    n = write_executed_with_price(b, 3, ts, 99, 50, 778, 1234);
+    CHECK(n == message_length('C') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.ex.with_price && c.ex.price == 1234 && c.ex.printable == 'Y' && c.ex.match == 778);
+
+    n = write_cancel(b, 3, ts, 99, 10);
+    CHECK(n == message_length('X') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.cx.ref == 99 && c.cx.shares == 10);
+
+    n = write_delete(b, 3, ts, 99);
+    CHECK(n == message_length('D') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.dl.ref == 99);
+
+    n = write_replace(b, 3, ts, 99, 100, 300, 5555);
+    CHECK(n == message_length('U') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.rp.orig_ref == 99 && c.rp.new_ref == 100 && c.rp.shares == 300 && c.rp.price == 5555);
+
+    n = write_trade(b, 3, ts, 'S', 200, "XYZ", 4321, 9);
+    CHECK(n == message_length('P') && parse_message(b, n, c) == ParseStatus::Ok);
+    CHECK(c.tr.side == 'S' && c.tr.shares == 200 && c.tr.price == 4321 && c.tr.match == 9);
+    std::puts("PASS 2  all encoders round-trip, lengths match the ITCH 5.0 table");
+}
+
+// 3. Malformed streams: unknown type skipped by prefix, wrong length counted,
+//    truncated tail detected, never reads past the buffer.
+static void test_malformed_stream() {
+    std::vector<std::uint8_t> s;
+    auto frame = [&](const std::uint8_t* m, std::size_t len) {
+        s.push_back(std::uint8_t(len >> 8)); s.push_back(std::uint8_t(len));
+        s.insert(s.end(), m, m + len);
+    };
+    std::uint8_t b[64];
+    frame(b, write_delete(b, 1, 1, 5));
+    std::uint8_t unknown[5] = {'z', 1, 2, 3, 4};
+    frame(unknown, 5);
+    std::uint8_t bad[10];
+    write_delete(bad, 1, 1, 5);  // 'D' but only 10 bytes framed
+    frame(bad, 10);
+    std::uint8_t ok_other[25] = {'H'};  // Stock Trading Action, skipped as "other"
+    frame(ok_other, 25);
+    frame(b, write_delete(b, 1, 1, 6));
+    s.push_back(0); s.push_back(19); s.push_back('D');  // truncated
+    Capture c;
+    StreamStats st = parse_stream(s.data(), s.size(), c);
+    CHECK(st.messages == 3 && st.unknown == 1 && st.bad_length == 1 && st.truncated);
+    CHECK(c.dl.ref == 6 && c.other == 1);
+    CHECK(st.bytes_consumed == s.size() - 3);
+    std::puts("PASS 3  malformed frames counted and skipped, truncation detected");
+}
+
+static void push_frame(std::vector<std::uint8_t>& s, const std::uint8_t* m, std::size_t len) {
+    s.push_back(std::uint8_t(len >> 8)); s.push_back(std::uint8_t(len));
+    s.insert(s.end(), m, m + len);
+}
+
+// 4. Scripted scenario through the feed handler: add, partial execute,
+//    partial cancel, replace (loses priority), delete.
+static void test_feed_scenario() {
+    std::vector<std::uint8_t> s;
+    std::uint8_t b[64];
+    push_frame(s, b, write_add(b, 1, 10, 1, 'B', 500, "T", 100'0000));  // bid 500 @ 100
+    push_frame(s, b, write_add(b, 1, 11, 2, 'B', 300, "T", 100'0000));  // bid 300 @ 100 (behind 1)
+    push_frame(s, b, write_add(b, 1, 12, 3, 'S', 200, "T", 101'0000));  // ask 200 @ 101
+    push_frame(s, b, write_executed(b, 1, 13, 1, 100, 1));              // 1 -> 400
+    push_frame(s, b, write_cancel(b, 1, 14, 2, 50));                    // 2 -> 250
+    push_frame(s, b, write_replace(b, 1, 15, 1, 4, 400, 100'0000));     // 1 -> 4, back of queue
+    push_frame(s, b, write_delete(b, 1, 16, 3));                        // ask gone
+    BookManager mgr;
+    auto sink = [&](const BookEvent& e) { mgr.apply(e); };
+    EventBuilder<decltype(sink)> eb(sink);
+    StreamStats st = parse_stream(s.data(), s.size(), eb);
+    CHECK(st.messages == 7 && mgr.errors() == 0);
+    OrderBook* bk = mgr.get(1);
+    CHECK(bk && bk->order_count() == 2 && !bk->has_asks());
+    auto q = bk->queue_at(Side::Buy, 100.0);
+    CHECK(q.size() == 2);
+    CHECK(q[0].first == 2 && q[0].second == 250);
+    CHECK(q[1].first == 4 && q[1].second == 400);
+    // Executing more than rests is an error and leaves the book unchanged.
+    BookEvent over{2, 0, 17, 0, 251, 0, 1, 'E', 0, 0};
+    CHECK(!mgr.apply(over) && mgr.errors() == 1 && bk->find(2)->quantity == 250);
+    std::puts("PASS 4  scripted add/execute/cancel/replace/delete gives the right queues");
+}
+
+static void compare_with_expected(const BookManager& mgr, const GenResult& g, std::uint16_t stocks) {
+    std::uint64_t total = 0;
+    for (std::uint16_t loc = 1; loc <= stocks; ++loc) {
+        const ExpectedBook& e = g.expected[loc];
+        const OrderBook* b = mgr.get(loc);
+        const std::uint64_t n = b ? b->order_count() : 0;
+        CHECK(n == e.orders);
+        total += n;
+        if (!b) continue;
+        CHECK(b->side_quantity(Side::Buy) == e.bid_shares);
+        CHECK(b->side_quantity(Side::Sell) == e.ask_shares);
+        auto bb = b->best_bid_price();
+        auto ba = b->best_ask_price();
+        CHECK(bb.has_value() == (e.best_bid != 0));
+        CHECK(ba.has_value() == (e.best_ask != 0));
+        if (bb) CHECK(*bb == e.best_bid / 10000.0);
+        if (ba) CHECK(*ba == e.best_ask / 10000.0);
+    }
+    CHECK(total == mgr.total_orders());
+}
+
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer) || __has_feature(address_sanitizer)
+#define SLOW_BUILD 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__) || defined(__SANITIZE_ADDRESS__)
+#define SLOW_BUILD 1
+#endif
+#ifdef SLOW_BUILD
+static constexpr std::uint64_t kGenN = 100'000;
+#else
+static constexpr std::uint64_t kGenN = 1'000'000;
+#endif
+
+// 5. Generated stream, single thread: final books equal the generator's model.
+static void test_generated_single_thread() {
+    GenParams p; p.messages = kGenN; p.stocks = 20; p.seed = 7;
+    GenResult g = Generator(p).run();
+    BookManager mgr;
+    auto sink = [&](const BookEvent& e) { mgr.apply(e); };
+    EventBuilder<decltype(sink)> eb(sink);
+    StreamStats st = parse_stream(g.bytes.data(), g.bytes.size(), eb);
+    CHECK(st.messages == g.frames && st.unknown == 0 && st.bad_length == 0 && !st.truncated);
+    CHECK(mgr.errors() == 0);
+    compare_with_expected(mgr, g, p.stocks);
+    std::printf("PASS 5  %llu generated messages, single thread: books match the model (%zu resting)\n",
+                static_cast<unsigned long long>(g.frames), mgr.total_orders());
+}
+
+// 6. Same stream through producer thread -> SPSC queue -> consumer thread.
+static void test_generated_two_threads() {
+    GenParams p; p.messages = kGenN; p.stocks = 20; p.seed = 7;
+    GenResult g = Generator(p).run();
+    auto q = std::make_unique<SPSCQueue<BookEvent, 4096>>();
+    std::uint64_t produced = 0;
+    std::thread prod([&] {
+        auto sink = [&](const BookEvent& e) { while (!q->try_push(e)) {} };
+        EventBuilder<decltype(sink)> eb(sink);
+        parse_stream(g.bytes.data(), g.bytes.size(), eb);
+        produced = eb.events;
+        BookEvent end{}; end.type = 0;  // sentinel
+        while (!q->try_push(end)) {}
+    });
+    BookManager mgr;
+    for (;;) {
+        BookEvent e;
+        if (!q->try_pop(e)) continue;
+        if (e.type == 0) break;
+        mgr.apply(e);
+    }
+    prod.join();
+    CHECK(mgr.applied() == produced && mgr.errors() == 0);
+    compare_with_expected(mgr, g, p.stocks);
+    std::printf("PASS 6  same stream via producer/consumer threads + SPSC: identical books\n");
+}
+
+// 7. Determinism: same seed -> same bytes; different seed -> different bytes.
+static void test_generator_deterministic() {
+    GenParams p; p.messages = 10'000; p.stocks = 5; p.seed = 1;
+    GenResult a = Generator(p).run(), b = Generator(p).run();
+    p.seed = 2;
+    GenResult c = Generator(p).run();
+    CHECK(a.bytes == b.bytes);
+    CHECK(a.bytes != c.bytes);
+    std::uint64_t h = 1469598103934665603ULL;  // FNV-1a, printed for cross-platform comparison
+    for (auto x : a.bytes) { h ^= x; h *= 1099511628211ULL; }
+    std::printf("PASS 7  generator deterministic (seed 1, 10k msgs: %zu bytes, fnv1a=%016llx)\n",
+                a.bytes.size(), static_cast<unsigned long long>(h));
+}
+
+int main() {
+    test_golden_add_order();
+    test_roundtrip_all_types();
+    test_malformed_stream();
+    test_feed_scenario();
+    test_generated_single_thread();
+    test_generated_two_threads();
+    test_generator_deterministic();
+    std::printf("\n=== ALL 7 ITCH/FEED TESTS PASSED (%d checks) ===\n", g_checks);
+    return 0;
+}
