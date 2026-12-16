@@ -127,9 +127,8 @@ static void test_malformed_stream() {
     frame(b, write_delete(b, 1, 1, 5));
     std::uint8_t unknown[5] = {'z', 1, 2, 3, 4};
     frame(unknown, 5);
-    std::uint8_t bad[10];
-    write_delete(bad, 1, 1, 5);  // 'D' but only 10 bytes framed
-    frame(bad, 10);
+    write_delete(b, 1, 1, 5);
+    frame(b, 10);  // 'D' but only 10 of its 19 bytes framed
     std::uint8_t ok_other[25] = {'H'};  // Stock Trading Action, skipped as "other"
     frame(ok_other, 25);
     frame(b, write_delete(b, 1, 1, 6));
