@@ -1,5 +1,6 @@
 // Tests for the ITCH 5.0 decoder, the synthetic generator and the feed
 // handler (single-thread and producer/consumer through the SPSC queue).
+#include "fast_book.hpp"
 #include "feed.hpp"
 #include "itch.hpp"
 #include "itch_gen.hpp"
@@ -8,7 +9,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <random>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 using namespace orderbook;
@@ -266,6 +269,90 @@ static void test_generator_deterministic() {
                 a.bytes.size(), static_cast<unsigned long long>(h));
 }
 
+// 8. Flat book, scripted: same scenario as test 4, same queues.
+static void test_flat_scenario() {
+    std::vector<std::uint8_t> s;
+    std::uint8_t b[64];
+    push_frame(s, b, write_add(b, 1, 10, 1, 'B', 500, "T", 100'0000));
+    push_frame(s, b, write_add(b, 1, 11, 2, 'B', 300, "T", 100'0000));
+    push_frame(s, b, write_add(b, 1, 12, 3, 'S', 200, "T", 101'0000));
+    push_frame(s, b, write_executed(b, 1, 13, 1, 100, 1));
+    push_frame(s, b, write_cancel(b, 1, 14, 2, 50));
+    push_frame(s, b, write_replace(b, 1, 15, 1, 4, 400, 100'0000));
+    push_frame(s, b, write_delete(b, 1, 16, 3));
+    FastBookManager mgr(1024, 256, 16);
+    auto sink = [&](const BookEvent& e) { mgr.apply(e); };
+    EventBuilder<decltype(sink)> eb(sink);
+    parse_stream(s.data(), s.size(), eb);
+    CHECK(mgr.errors() == 0 && mgr.order_count(1) == 2 && mgr.best_ask(1) == 0);
+    CHECK(mgr.best_bid(1) == 100'0000 && mgr.side_shares(1, 0) == 650);
+    auto q = mgr.queue_at(1, 0, 100'0000);
+    CHECK(q.size() == 2 && q[0].first == 2 && q[0].second == 250 && q[1].first == 4 && q[1].second == 400);
+    BookEvent over{2, 0, 17, 0, 251, 0, 1, 'E', 0, 0};
+    CHECK(!mgr.apply(over) && mgr.errors() == 1 && mgr.shares_of(2) == 250);
+    BookEvent dup{2, 0, 18, 0, 10, 100'0000, 1, 'A', 'B', 0};
+    CHECK(!mgr.apply(dup) && mgr.order_count(1) == 2);      // duplicate live ref rejected
+    std::puts("PASS 8  flat book: scripted scenario gives the same queues as the std book");
+}
+
+// 9. Flat book on the generated stream: matches the generator model and the
+//    std book exactly (counts, shares, best prices, every level count).
+static void test_flat_generated() {
+    GenParams p; p.messages = kGenN; p.stocks = 20; p.seed = 7;
+    GenResult g = Generator(p).run();
+    BookManager ref;
+    FastBookManager flat(1u << 18, 1u << 14, 64);
+    auto sink = [&](const BookEvent& e) { ref.apply(e); flat.apply(e); };
+    EventBuilder<decltype(sink)> eb(sink);
+    parse_stream(g.bytes.data(), g.bytes.size(), eb);
+    CHECK(ref.errors() == 0 && flat.errors() == 0 && flat.total_orders() == ref.total_orders());
+    for (std::uint16_t loc = 1; loc <= p.stocks; ++loc) {
+        const ExpectedBook& e = g.expected[loc];
+        CHECK(flat.order_count(loc) == e.orders);
+        CHECK(flat.side_shares(loc, 0) == e.bid_shares && flat.side_shares(loc, 1) == e.ask_shares);
+        CHECK(flat.best_bid(loc) == e.best_bid && flat.best_ask(loc) == e.best_ask);
+        const OrderBook* r = ref.get(loc);
+        CHECK(r && flat.level_count(loc, 0) == r->bid_level_count() && flat.level_count(loc, 1) == r->ask_level_count());
+    }
+    std::printf("PASS 9  flat book on %llu generated messages == generator model == std book\n",
+                static_cast<unsigned long long>(g.frames));
+}
+
+// 10. Open-addressing table under churn: random add/reduce/delete against a
+//     std::unordered_map reference, small table so probe chains wrap and
+//     backward-shift deletion is exercised.
+static void test_flat_hash_churn() {
+    FastBookManager flat(512, 4096, 4);
+    std::unordered_map<std::uint64_t, std::uint32_t> live;
+    std::mt19937_64 rng(3);
+    std::vector<std::uint64_t> refs;
+    std::uint64_t next_ref = 1;
+    for (int i = 0; i < 200000; ++i) {
+        const int op = static_cast<int>(rng() % 3);
+        if (op == 0 || refs.empty()) {
+            if (live.size() >= 500) continue;
+            const std::uint64_t ref = next_ref++ * 1024;      // stride: collide on purpose
+            const std::uint32_t sh = 1 + static_cast<std::uint32_t>(rng() % 100);
+            BookEvent e{ref, 0, 0, 0, sh, static_cast<std::uint32_t>(1000 + rng() % 30) * 100,
+                        static_cast<std::uint16_t>(1 + rng() % 3), 'A', (rng() & 1) ? 'B' : 'S', 0};
+            CHECK(flat.apply(e));
+            live[ref] = sh; refs.push_back(ref);
+        } else {
+            const std::size_t k = static_cast<std::size_t>(rng() % refs.size());
+            const std::uint64_t ref = refs[k];
+            const std::uint32_t q = op == 1 ? 1 + static_cast<std::uint32_t>(rng() % live[ref]) : live[ref];
+            BookEvent e{ref, 0, 0, 0, q, 0, 0, op == 1 ? 'X' : 'D', 0, 0};
+            CHECK(flat.apply(e));
+            if (op == 2 || q == live[ref]) { live.erase(ref); refs[k] = refs.back(); refs.pop_back(); }
+            else live[ref] -= q;
+        }
+    }
+    CHECK(flat.total_orders() == live.size());
+    for (auto& kv : live) CHECK(flat.shares_of(kv.first) == kv.second);
+    CHECK(flat.shares_of(7) == -1);
+    std::puts("PASS 10 flat book hash table: 200k random add/reduce/delete == std::unordered_map");
+}
+
 int main() {
     test_golden_add_order();
     test_roundtrip_all_types();
@@ -274,6 +361,9 @@ int main() {
     test_generated_single_thread();
     test_generated_two_threads();
     test_generator_deterministic();
-    std::printf("\n=== ALL 7 ITCH/FEED TESTS PASSED (%d checks) ===\n", g_checks);
+    test_flat_scenario();
+    test_flat_generated();
+    test_flat_hash_churn();
+    std::printf("\n=== ALL 10 ITCH/FEED TESTS PASSED (%d checks) ===\n", g_checks);
     return 0;
 }
