@@ -73,6 +73,24 @@ public:
     }
 
     // Approximate when called concurrently; exact when both threads are idle.
+    // Batch pop: take every element published so far, call f(T&) on each in
+    // place, then free all their slots with ONE release store. Saves one
+    // shared-index write (and the cache-line transfer it causes) per element
+    // when the consumer is behind. Returns the number consumed (0 if empty).
+    // f must not call back into this queue.
+    template <typename F>
+    std::size_t consume_all(F&& f) noexcept(noexcept(f(std::declval<T&>()))) {
+        const std::uint64_t head = head_.load(std::memory_order_relaxed);
+        if (head == tail_cache_) {
+            tail_cache_ = tail_.load(std::memory_order_acquire);
+            if (head == tail_cache_) return 0;
+        }
+        const std::uint64_t end = tail_cache_;
+        for (std::uint64_t i = head; i != end; ++i) f(slots_[i & kMask]);
+        head_.store(end, std::memory_order_release);
+        return static_cast<std::size_t>(end - head);
+    }
+
     std::size_t size_approx() const noexcept {
         return static_cast<std::size_t>(tail_.load(std::memory_order_acquire) -
                                         head_.load(std::memory_order_acquire));

@@ -140,12 +140,34 @@ static void test_two_threads_payload_integrity() {
                 static_cast<unsigned long long>(n));
 }
 
+// 6. Batch pop (consume_all) across threads: every value once, in order,
+//    and the producer can refill slots freed by a batch.
+static void test_two_threads_consume_all() {
+    auto q = std::make_unique<SPSCQueue<std::uint64_t, 64>>();
+    std::thread prod([&] {
+        for (std::uint64_t i = 0; i < kStressN; ++i)
+            while (!q->try_push(i)) { /* spin */ }
+    });
+    std::uint64_t expected = 0, batches = 0;
+    bool ordered = true;
+    while (expected < kStressN) {
+        std::size_t n = q->consume_all([&](std::uint64_t& v) { ordered &= (v == expected++); });
+        batches += n != 0;
+    }
+    prod.join();
+    CHECK(ordered && expected == kStressN && q->empty_approx());
+    CHECK(q->consume_all([](std::uint64_t&) {}) == 0);
+    std::printf("PASS 6  consume_all: %llu values in order over %llu batches\n",
+                static_cast<unsigned long long>(kStressN), static_cast<unsigned long long>(batches));
+}
+
 int main() {
     test_empty();
     test_full_and_fifo();
     test_wraparound();
     test_two_threads_sequence();
     test_two_threads_payload_integrity();
-    std::printf("\n=== ALL 5 SPSC TESTS PASSED (%d checks) ===\n", g_checks);
+    test_two_threads_consume_all();
+    std::printf("\n=== ALL 6 SPSC TESTS PASSED (%d checks) ===\n", g_checks);
     return 0;
 }
