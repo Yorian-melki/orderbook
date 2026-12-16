@@ -7,12 +7,14 @@ Header-only C++17, standard library only (plus POSIX sockets for the UDP demo).
    200,000 random operations checked against a reference model.
 2. **Lock-free SPSC ring buffer** (`src/spsc_queue.hpp`): bounded, acquire/release
    indices on separate 128-byte cache lines, cached copy of the other side's
-   index. 5 tests, including two-thread stress runs under ThreadSanitizer.
+   index, batch pop (`consume_all`, one release store per batch). 6 tests,
+   including two-thread stress runs under ThreadSanitizer.
 3. **Market-data feed handler**: decoder for NASDAQ TotalView-ITCH 5.0
    (`src/itch.hpp`), producer thread (decode) -> SPSC queue -> consumer thread
-   (one order book per stock). 7 tests, including 1,000,000 generated messages
-   whose final books must equal the generator's own model, single- and
-   two-threaded.
+   -> allocation-free flat order books (`src/fast_book.hpp`: pre-faulted pools,
+   open-addressing order table, intrusive FIFO per price, integer prices).
+   10 tests, including 1,000,000 generated messages whose final books must
+   equal the generator's own model and the std:: reference book, level by level.
 4. **Per-message latency measurement** (`src/latency.hpp`): hardware counter
    (CNTVCT_EL0 on ARM, RDTSC on x86-64), every sample kept, exact p50 / p99 /
    p99.9 and a log2 histogram. One script reproduces every number below.
@@ -30,17 +32,18 @@ Header-only C++17, standard library only (plus POSIX sockets for the UDP demo).
             v
  +-------------------------+   48-byte BookEvent    +---------------------------+
  | producer thread         |  ------------------->  | consumer thread           |
- |  itch::parse_stream     |   SPSCQueue<4096>      |  BookManager::apply       |
+ |  itch::parse_stream     |   SPSCQueue<4096>      |  FastBookManager::apply   |
  |  (length-checked,       |   lock-free, no CAS,   |   A/F add, E/C execute,   |
  |   big-endian decode)    |   acquire/release      |   X cancel, D delete,     |
  |  EventBuilder           |                        |   U replace               |
- |  stamp t0 = counter     |                        |  stamp t1 = counter       |
+ |  stamp t0 = counter     |   consume_all (batch)  |  stamp t1 = counter       |
  +-------------------------+                        +-------------+-------------+
                                                                   |
-                                    one OrderBook per stock locate v
-                       bids: std::map<price, std::list<Order>, greater>  (best = begin())
-                       asks: std::map<price, std::list<Order>, less>
-                       index: std::unordered_map<order ref, {level iterator, list iterator}>
+                        flat books (src/fast_book.hpp), all memory allocated and touched at start
+                        order ref -> open-addressing table -> order pool slot (32 B)
+                        order pool slot: shares, level, prev/next (intrusive FIFO, 32-bit indices)
+                        per stock and side: sorted array of (price, level), best price at the END
+                        (the old std::map / std::list / std::unordered_map book: `bench-std`)
 
  latency per message = t1 - t0 = decode + queue hand-off + book update
 ```
@@ -63,33 +66,48 @@ real NASDAQ day.
 per-message number is a multiple of 41.67 ns and sub-100 ns values are only
 accurate to one tick. Reading it costs about 10-14 ns.
 
-| Feed handler, 4.8 M book events | Result |
-|---|---|
-| Decode only (1 thread) | 260 M msg/s (about 3.8 ns per message) |
-| Decode + apply to books, 1 thread | 4.94 M msg/s (median of 5 runs, 4.16-5.39) |
-| Producer/consumer through the SPSC queue, flat out | 4.60 M msg/s (3.93-4.93) |
-| Final books | identical in every pass; 0 events refer to unknown orders |
+Raw output of the before/after comparison below:
+[`results/flat_vs_std_2026-12-16.txt`](results/flat_vs_std_2026-12-16.txt).
+Every latency figure is the **median over 5 separate runs** (old and new
+binaries interleaved), because on a laptop a single run's tail is decided by
+whichever OS preemption hit it (the worst run is in the raw file).
 
-The book update (std::map / std::list / std::unordered_map, one heap
-allocation per order) is the bottleneck, not decoding or the queue.
-
-Per-message latency, producer paced at a fixed rate (all 4.8 M messages
-recorded, no warm-up removed):
-
-| Rate | decode -> queue -> book updated: p50 / p90 / p99 / p99.9 | Book update alone: p50 / p99 / p99.9 / max |
+| Feed handler, 4.8 M book events | Before: std:: book (commit dae92c6) | After: flat book (cb52c5b) |
 |---|---|---|
-| 0.5 M msg/s | 458 ns / 792 ns / 14.5 us / 316 us | 333 ns / 1.0 us / 1.9 us / 450 us |
-| 1 M msg/s | 375 ns / 667 ns / 171 us / 808 us | 250 ns / 833 ns / 1.3 us / 754 us |
-| 2 M msg/s | 333 ns / 708 ns / 596 us / 1.9 ms | 208 ns / 667 ns / 958 ns / 448 us |
+| Decode only, 1 thread | 260 M msg/s | 258 M msg/s (unchanged) |
+| Decode + book, 1 thread | 4.27 M msg/s | 22.7 M msg/s |
+| Producer -> SPSC -> consumer, flat out | 4.06 M msg/s | 22.9 M msg/s (best run 26.2) |
+| Decode -> queue -> book @ 1 M msg/s: p50 / p90 | 417 ns / 792 ns | 250 ns / 333 ns |
+| same: p99 / p99.9 | 131 us / 709 us | 1.8 us / 144 us |
+| same, best of 5 runs: p99 / p99.9 / max | 58 us / 290 us / 608 us | 750 ns / 18 us / 84 us |
+| Book update alone @ 1 M msg/s: p50 / p99 / p99.9 | 333 ns / 1.0 us / 3.3 us | 167 ns / 375 ns / 625 ns |
+| Final books | identical in every pass, 0 unknown-order events; flat == std book | |
 
-How to read the tail: the book update itself stays under 2 us up to p99.9,
-but a handful of updates stall for up to about 0.75 ms. While the consumer is
-stalled, the producer keeps queueing, so the thousands of messages behind it
-all see the stall; that is what moves the end-to-end p99 to 0.1-0.6 ms. The
-cause was not identified (candidates: allocator, page faults, the OS
-preempting a thread; macOS cannot pin threads to cores, and the machine was a
-laptop running other applications). Removing per-order heap allocation and
-running on isolated Linux cores are the next steps; they were not done here.
+Command: `python3 scripts/latency_runs.py 5 ./build/feed_handler bench build/synthetic.itch 1000000`
+(`bench-std` instead of `bench` runs the old book in the same binary).
+
+**Where the old 171 us p99 came from.** The std:: book's own service time has
+a heavy tail (p99.99 22-44 us, max several ms): one heap allocation per order
+and per new level, ~15,000 minor page faults during a single pass while
+malloc grows into fresh memory, plus node-based containers that miss cache.
+The latency recorder itself added ~4,800 more page faults on the consumer
+thread (it only `reserve()`d its buffer). Then queueing amplifies every stall:
+the consumer's mean service time was ~400 ns against a message every 1,000 ns,
+so after a stall the backlog drains at only ~0.6 messages per us and every
+message queued behind the stall inherits it. About 1% of messages sat behind
+some stall, which is exactly p99.
+
+**What changed.** (1) Flat book: no allocation, page fault or rehash after
+start-up, mean service time ~150 ns (6x headroom at 1 M msg/s instead of 2.5x).
+(2) Recorder buffers touched up front. (3) Batch pop on the consumer.
+(4) Results reported as medians of several runs, with OS counters printed.
+What is left in p99.9 and max is the OS: each paced pass sees 1,900-5,500
+involuntary context switches of the process on this laptop. Asking for the
+Mach real-time scheduling band (`THREAD_TIME_CONSTRAINT_POLICY`) made it worse
+(the kernel demotes a spinning real-time thread: p99 352 us), so it was
+removed. Above ~2 M msg/s offered, the instrumented consumer (two counter
+reads with `isb` and two recorder writes per message) has too little headroom
+and queueing dominates again (median p99 0.65 ms at 2 M, saturated at 5 M).
 
 ### SPSC queue alone
 
@@ -264,17 +282,21 @@ cmake -S . -B build/rel && cmake --build build/rel -j && ctest --test-dir build/
 cmake -S . -B build/tsan -DSANITIZER=thread -DCMAKE_BUILD_TYPE=Debug   # or =address
 
 ./build/feed_handler gen  data.itch 5000000 100 42   # synthetic ITCH 5.0 file
-./build/feed_handler bench data.itch 1000000         # throughput + latency at 1 M msg/s
+./build/feed_handler bench data.itch 1000000         # flat book: throughput + latency at 1 M msg/s
+./build/feed_handler bench-std data.itch 1000000     # same with the std:: book
+python3 scripts/latency_runs.py 5 ./build/feed_handler bench data.itch 1000000   # median of 5 runs
 ./build/udp_replay data.itch 5000                    # multicast replay, 5,000 packets/s
 ```
 
-Tests: `src/test_spsc.cpp` (5: empty/full/FIFO, 10,000 wrap-arounds,
+Tests: `src/test_spsc.cpp` (6: empty/full/FIFO, 10,000 wrap-arounds,
 20 M values across two threads in order, 5 M 64-byte messages with no torn
-read), `src/test_itch.cpp` (7: hand-written spec bytes for an Add Order, every
+read, batch pop across threads), `src/test_itch.cpp` (10: hand-written spec bytes for an Add Order, every
 encoder round-trips with the spec length, malformed / unknown / truncated
 frames, a scripted add-execute-cancel-replace-delete sequence checked queue by
 queue, 1 M generated messages vs the generator's model in one thread and
-through the queue, generator determinism). Matching engine tests below.
+through the queue, generator determinism; flat book: scripted queues, 1 M
+generated messages vs model and std book, 200,000 random add / reduce / delete
+vs `std::unordered_map` on a deliberately small table). Matching engine tests below.
 
 Tests (`src/tests.cpp`, 14 tests): crossing and non-crossing limit orders,
 trade at the resting price, price priority on both sides, FIFO at one price,
@@ -292,7 +314,7 @@ each operation; every queue of every level every 1,000 operations).
   recovery, no handling of trading halts or crosses beyond skipping them.
 - Latency numbers come from a laptop (macOS, no core pinning or isolation,
   other applications running, on battery), with a 41.67 ns clock tick.
-- Prices are `double`: two prices that differ only by rounding error would be
+- Matching-engine book (not the feed book): prices are `double`: two prices that differ only by rounding error would be
   two different levels. A production book stores integer ticks.
 - Duplicate detection only covers IDs currently resting in the book.
 - No order modify (cancel and resend loses priority), no self-trade prevention,
@@ -300,8 +322,15 @@ each operation; every queue of every level every 1,000 operations).
 - The matching engine is single-threaded (the feed pipeline uses one thread
   per stage, but each book is touched by one thread only). `process_order` allocates a `std::vector<Trade>` when an
   order trades and reads the clock once per order.
-- Heap allocation per order (list node, hash node). A memory pool and intrusive
-  lists would remove it.
+- Matching-engine book: heap allocation per order (list node, hash node). The
+  feed handler's flat book (`fast_book.hpp`) removes it; the matching engine
+  has not been ported to it yet.
+- Flat book: capacity fixed at start (live orders; sized from a pre-scan in
+  the benchmark, from past peaks in production). Its footprint is 64 B per
+  order of capacity and decides cache residency: 2^20 gives 16.6 M msg/s
+  inline on the M1, 2^18 gives 25 M msg/s. A level far from the best price
+  costs a longer scan of the side array (the synthetic flow stays within
+  50 ticks of mid).
 
 ## File structure
 
@@ -315,7 +344,8 @@ quant-orderbook/
 │   ├── latency.hpp          # Cycle counter + exact percentiles + histogram
 │   ├── itch.hpp             # ITCH 5.0 decoder / encoder, BinaryFILE framing
 │   ├── itch_gen.hpp         # Deterministic synthetic ITCH stream + model
-│   ├── feed.hpp             # ITCH -> BookEvent -> per-stock books
+│   ├── feed.hpp             # ITCH -> BookEvent -> per-stock books (std:: book)
+│   ├── fast_book.hpp        # Allocation-free flat book used by the feed handler
 │   ├── feed_handler.cpp     # gen / bench driver (threads, pacing, latency)
 │   ├── udp_replay.cpp       # MoldUDP64 multicast replay over loopback
 │   ├── tests.cpp            # Matching engine tests + reference model
@@ -325,9 +355,27 @@ quant-orderbook/
 │   └── bench_spsc.cpp       # Queue throughput and latency
 ├── scripts/bench5.py        # Order book benchmark x5
 ├── scripts/bench_all.sh     # Every README number, with machine info
+├── scripts/latency_runs.py  # Median / worst of N runs of a latency bench
 ├── results/                 # Raw benchmark outputs
 ├── .github/workflows/ci.yml # gcc, clang, ASan+UBSan, TSan
 ├── CMakeLists.txt
 ├── Makefile
 └── README.md
 ```
+
+## Credits
+
+Design ideas taken from published work; all code in this repository was
+written for it (nothing copied):
+
+- Flat book layout (pre-allocated order and level pools, sorted level array
+  with the best price at the end, integer prices): the "optimized" market
+  manager of **CppTrader** by Ivan Shynkarenka
+  (https://github.com/chronoxor/CppTrader, MIT licence), and WK Selph,
+  "How to Build a Fast Limit Order Book" (2011).
+- SPSC queue with cached copies of the other side's index: Erik Rigtorp's
+  **SPSCQueue** (https://github.com/rigtorp/SPSCQueue, MIT licence) and the
+  folly ProducerConsumerQueue.
+- Measuring latency with an open-loop (fixed-schedule) producer so queueing
+  delay is not hidden ("coordinated omission"): Gil Tene's talks and
+  HdrHistogram.

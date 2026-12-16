@@ -28,7 +28,12 @@ itch="build/synthetic.itch"
   echo
   echo "### ITCH feed handler (synthetic stream: 5,000,000 messages, 100 stocks, seed 42)"
   ./build/feed_handler gen "$itch" 5000000 100 42
-  ./build/feed_handler bench "$itch" 500000 1000000 2000000
+  echo "# one full run of each book (histograms)"
+  ./build/feed_handler bench "$itch" 1000000 2000000
+  ./build/feed_handler bench-std "$itch" 1000000
+  echo "# median / worst of 5 runs (what the README quotes)"
+  python3 scripts/latency_runs.py 5 ./build/feed_handler bench "$itch" 1000000
+  python3 scripts/latency_runs.py 5 ./build/feed_handler bench-std "$itch" 1000000
   echo
   echo "### UDP multicast replay over loopback (500,000 messages)"
   ./build/feed_handler gen build/small.itch 500000 100 42

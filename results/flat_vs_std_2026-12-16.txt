@@ -1,0 +1,122 @@
+date: 2026-12-16 13:41 CET
+machine: Apple M1, 8 GB, macOS 14.2.1; power: battery (21-25%), other applications running
+compiler: Apple clang version 15.0.0 (clang-1500.3.9.4); -std=c++17 -O3 -DNDEBUG
+input: build/synthetic.itch = feed_handler gen 5000000 100 42
+
+BEFORE = feed_handler built from commit dae92c6 (std::map/list/unordered_map book, try_pop per message)
+AFTER  = feed_handler built from commit cb52c5b (flat book, consume_all)
+5 runs each, interleaved old/new (scratch script: for i in 1..5: old bench file 1000000; new bench file 1000000)
+
+### aggregate (median of 5 runs / worst run / best run)
+BEFORE (dae92c6)
+  THR parse_only med=259.65 min=256.03 max=260.12
+  THR inline med=4.27 min=4.00 max=5.11
+  THR threaded_max med=4.06 min=3.83 max=4.52
+  tick_to_book@1.0M/s n_runs=5 med: p50=417 p90=792 p99=131292 p99.9=708500 p99.99=1600333 max=1889792
+  tick_to_book@1.0M/s worst: p50=458 p90=1083 p99=4776750 p99.9=10595792 p99.99=11939750 max=12152125
+  tick_to_book@1.0M/s best : p50=375 p90=625 p99=58458 p99.9=290167 p99.99=452917 max=608000
+  book_apply@1.0M/s n_runs=5 med: p50=333 p90=625 p99=1000 p99.9=3250 p99.99=21875 max=555542
+  book_apply@1.0M/s worst: p50=375 p90=667 p99=1083 p99.9=3958 p99.99=59875 max=2889292
+  book_apply@1.0M/s best : p50=250 p90=500 p99=792 p99.9=1167 p99.99=11792 max=384542
+  ctx: []
+AFTER (cb52c5b)
+  THR parse_only med=258.19 min=255.34 max=259.55
+  THR inline med=22.66 min=17.94 max=23.99
+  THR threaded_max med=22.91 min=19.64 max=26.17
+  tick_to_book@1.0M/s n_runs=5 med: p50=250 p90=333 p99=1833 p99.9=143750 p99.99=606125 max=937750
+  tick_to_book@1.0M/s worst: p50=250 p90=375 p99=6708 p99.9=1303042 p99.99=8195000 max=8841917
+  tick_to_book@1.0M/s best : p50=250 p90=333 p99=750 p99.9=18167 p99.99=40625 max=84375
+  book_apply@1.0M/s n_runs=5 med: p50=167 p90=250 p99=375 p99.9=625 p99.99=4750 max=429125
+  book_apply@1.0M/s worst: p50=167 p90=250 p99=417 p99.9=792 p99.99=9875 max=7307875
+  book_apply@1.0M/s best : p50=125 p90=250 p99=375 p99.9=500 p99.99=3167 max=59792
+  ctx: ['3273', '4311', '1889', '5472', '2908']
+
+### AFTER at higher offered rates: scripts/latency_runs.py 3 ./build/feed_handler bench build/synthetic.itch 2000000 5000000 10000000
+LATENCY tick_to_book@2.0M/s    median_of_runs: p50=208  p90=417  p99=654000  p99.9=2133833  p99.99=2765625  max=2849708 ns
+LATENCY tick_to_book@2.0M/s    worst_run:      p50=375  p90=904458  p99=2933667  p99.9=7342458  p99.99=8042167  max=8139458 ns
+LATENCY tick_to_book@5.0M/s    median_of_runs: p50=32542  p90=668708  p99=1421625  p99.9=3857000  p99.99=5880667  max=5980000 ns
+LATENCY tick_to_book@5.0M/s    worst_run:      p50=374917  p90=968458  p99=1546375  p99.9=10336750  p99.99=29344583  max=29472083 ns
+LATENCY tick_to_book@10.0M/s   median_of_runs: p50=342250  p90=558750  p99=1269292  p99.9=2311750  p99.99=2812667  max=3127333 ns
+LATENCY tick_to_book@10.0M/s   worst_run:      p50=378167  p90=568375  p99=1554833  p99.9=2362792  p99.99=4085167  max=4441292 ns
+OS paced@2.00M involuntary_ctx_switches per run: [1919, 21257, 5975]
+OS paced@5.00M involuntary_ctx_switches per run: [2038, 5215, 14858]
+OS paced@10.00M involuntary_ctx_switches per run: [409, 2522, 10269]
+
+### raw BEFORE runs
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=12.4
+THROUGHPUT parse_only     events=4800253 runs=5 median=260.07 min=228.90 max=261.43 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=5.11 min=4.05 max=5.53 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=4.52 min=4.10 max=5.46 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s
+LATENCY tick_to_book@1.0M/s    n=4800253 min=83.3 p50=375.0 p90=625.0 p99=117958.3 p99.9=708500.0 p99.99=1600333.3 max=1889791.7 mean=4285.5 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=250.0 p90=500.0 p99=791.7 p99.9=1166.7 p99.99=11791.7 max=384541.7 mean=308.5 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.3
+THROUGHPUT parse_only     events=4800253 runs=5 median=256.03 min=224.25 max=261.28 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=4.50 min=4.35 max=5.11 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=4.06 min=3.85 max=4.21 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s
+LATENCY tick_to_book@1.0M/s    n=4800253 min=83.3 p50=416.7 p90=1083.3 p99=4776750.0 p99.9=10595791.7 p99.99=11939750.0 max=12152125.0 mean=156948.5 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=333.3 p90=625.0 p99=1083.3 p99.9=3958.3 p99.99=59875.0 max=1170041.7 mean=390.3 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.2
+THROUGHPUT parse_only     events=4800253 runs=5 median=257.01 min=246.13 max=257.30 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=4.27 min=3.77 max=4.81 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=4.11 min=3.93 max=4.24 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s
+LATENCY tick_to_book@1.0M/s    n=4800253 min=41.7 p50=416.7 p90=791.7 p99=297791.7 p99.9=5829125.0 p99.99=9017000.0 max=9076583.3 mean=30926.3 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=333.3 p90=625.0 p99=1000.0 p99.9=3291.7 p99.99=28291.7 max=2889291.7 mean=390.4 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.2
+THROUGHPUT parse_only     events=4800253 runs=5 median=259.65 min=244.71 max=260.84 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=4.23 min=3.92 max=4.74 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=3.89 min=3.53 max=4.21 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s
+LATENCY tick_to_book@1.0M/s    n=4800253 min=83.3 p50=416.7 p90=750.0 p99=58458.3 p99.9=290166.7 p99.99=452916.7 max=608000.0 mean=2408.4 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=333.3 p90=583.3 p99=916.7 p99.9=2583.3 p99.99=16791.7 max=555541.7 mean=362.4 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.2
+THROUGHPUT parse_only     events=4800253 runs=5 median=260.12 min=259.16 max=260.86 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=4.00 min=3.85 max=4.14 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=3.83 min=3.18 max=3.94 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s
+LATENCY tick_to_book@1.0M/s    n=4800253 min=83.3 p50=458.3 p90=875.0 p99=131291.7 p99.9=484750.0 p99.99=844375.0 max=1780125.0 mean=4440.1 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=375.0 p90=666.7 p99=1083.3 p99.9=3250.0 p99.99=21875.0 max=394583.3 mean=409.0 ns
+
+### raw AFTER runs
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.2
+INPUT file=build/synthetic.itch bytes=155110618 book=flat peak_live_orders=100000 flat_capacity=262144
+THROUGHPUT parse_only     events=4800253 runs=5 median=258.19 min=255.24 max=259.63 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=23.99 min=20.24 max=24.18 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=26.17 min=24.28 max=27.34 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s  os: minor_faults=1718 major_faults=0 involuntary_ctx_switches=3273 (whole process, whole pass incl. book allocation)
+LATENCY tick_to_book@1.0M/s    n=4800253 min=41.7 p50=250.0 p90=333.3 p99=1833.3 p99.9=379791.7 p99.99=2293416.7 max=2713458.3 mean=1720.0 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=125.0 p90=250.0 p99=375.0 p99.9=625.0 p99.99=4750.0 max=141125.0 mean=156.9 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.5
+INPUT file=build/synthetic.itch bytes=155110618 book=flat peak_live_orders=100000 flat_capacity=262144
+THROUGHPUT parse_only     events=4800253 runs=5 median=257.01 min=256.08 max=259.53 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=17.94 min=13.19 max=20.05 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=21.59 min=21.00 max=23.71 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s  os: minor_faults=3480 major_faults=0 involuntary_ctx_switches=4311 (whole process, whole pass incl. book allocation)
+LATENCY tick_to_book@1.0M/s    n=4800253 min=41.7 p50=250.0 p90=375.0 p99=6708.3 p99.9=1303041.7 p99.99=8195000.0 max=8841916.7 mean=6130.1 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=166.7 p90=250.0 p99=375.0 p99.9=791.7 p99.99=9875.0 max=7307875.0 mean=167.0 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.3
+INPUT file=build/synthetic.itch bytes=155110618 book=flat peak_live_orders=100000 flat_capacity=262144
+THROUGHPUT parse_only     events=4800253 runs=5 median=258.72 min=255.97 max=259.98 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=23.97 min=19.96 max=24.75 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=25.67 min=23.12 max=26.24 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s  os: minor_faults=518 major_faults=0 involuntary_ctx_switches=1889 (whole process, whole pass incl. book allocation)
+LATENCY tick_to_book@1.0M/s    n=4800253 min=41.7 p50=250.0 p90=333.3 p99=750.0 p99.9=18166.7 p99.99=40625.0 max=84375.0 mean=306.2 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=166.7 p90=250.0 p99=375.0 p99.9=500.0 p99.99=3166.7 max=59791.7 mean=158.2 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.3
+INPUT file=build/synthetic.itch bytes=155110618 book=flat peak_live_orders=100000 flat_capacity=262144
+THROUGHPUT parse_only     events=4800253 runs=5 median=259.55 min=258.10 max=260.01 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=22.66 min=20.47 max=23.55 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=22.91 min=22.88 max=25.75 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s  os: minor_faults=2 major_faults=0 involuntary_ctx_switches=5472 (whole process, whole pass incl. book allocation)
+LATENCY tick_to_book@1.0M/s    n=4800253 min=41.7 p50=250.0 p90=375.0 p99=5916.7 p99.9=115708.3 p99.99=606125.0 max=937750.0 mean=794.8 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=166.7 p90=250.0 p99=416.7 p99.9=708.3 p99.99=9333.3 max=657416.7 mean=170.6 ns
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.3
+INPUT file=build/synthetic.itch bytes=155110618 book=flat peak_live_orders=100000 flat_capacity=262144
+THROUGHPUT parse_only     events=4800253 runs=5 median=255.34 min=184.65 max=260.15 Mmsg/s
+THROUGHPUT inline         events=4800253 runs=5 median=18.34 min=12.74 max=22.21 Mmsg/s
+THROUGHPUT threaded_max   events=4800253 runs=5 median=19.64 min=11.10 max=24.49 Mmsg/s
+PACED target=1.00 achieved=1.00 Mmsg/s  os: minor_faults=500 major_faults=0 involuntary_ctx_switches=2908 (whole process, whole pass incl. book allocation)
+LATENCY tick_to_book@1.0M/s    n=4800253 min=41.7 p50=250.0 p90=333.3 p99=1333.3 p99.9=143750.0 p99.99=490708.3 max=748125.0 mean=699.3 ns
+LATENCY book_apply@1.0M/s      n=4800253 min=0.0 p50=166.7 p90=250.0 p99=375.0 p99.9=583.3 p99.99=4625.0 max=429125.0 mean=166.7 ns
