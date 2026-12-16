@@ -32,6 +32,10 @@ struct GenParams {
     std::uint64_t messages = 1'000'000;  // order-flow messages (after the directory)
     std::uint16_t stocks = 50;
     std::uint64_t seed = 42;
+    // Cap on resting orders per stock: above it, an "add" draw becomes a
+    // delete, so the book reaches a steady state instead of growing forever
+    // (on a real day adds and deletes roughly balance).
+    std::uint32_t max_live_per_stock = 1000;
 };
 
 struct ExpectedBook {
@@ -72,7 +76,9 @@ public:
         for (std::uint64_t i = 0; i < p_.messages; ++i) {
             ts += next() % 2000;  // 0..2 us between messages
             const std::uint64_t roll = next() % 100;
-            if (live_.empty() || roll < 45) add(r, ts);
+            const bool full = live_.size() >= std::size_t{p_.max_live_per_stock} * p_.stocks;
+            if (live_.empty() || (roll < 45 && !full)) add(r, ts);
+            else if (roll < 45) del(r, ts);
             else if (roll < 70) del(r, ts);
             else if (roll < 80) cancel(r, ts);
             else if (roll < 88) execute(r, ts, roll < 86);
