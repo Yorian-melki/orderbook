@@ -13,7 +13,7 @@ Header-only C++17, standard library only (plus POSIX sockets for the UDP demo).
    (`src/itch.hpp`), producer thread (decode) -> SPSC queue -> consumer thread
    -> allocation-free flat order books (`src/fast_book.hpp`: pre-faulted pools,
    open-addressing order table, intrusive FIFO per price, integer prices).
-   10 tests, including 1,000,000 generated messages whose final books must
+   11 tests, including 1,000,000 generated messages whose final books must
    equal the generator's own model and the std:: reference book, level by level.
 4. **Per-message latency measurement** (`src/latency.hpp`): hardware counter
    (CNTVCT_EL0 on ARM, RDTSC on x86-64), every sample kept, exact p50 / p99 /
@@ -59,8 +59,8 @@ every histogram: [`results/latest_2026-12-16.txt`](results/latest_2026-12-16.txt
 `feed_handler gen` writes a stream with the exact ITCH 5.0 binary layouts and
 file framing but random order flow: 5,000,104 messages, 100 stocks, seed 42
 (A 1.62 M, F 0.18 M, D 1.69 M, X 0.50 M, U 0.40 M, E 0.30 M, C 0.10 M,
-P 0.20 M), at most 1,000 resting orders per stock. It has not been run on a
-real NASDAQ day.
+P 0.20 M), at most 1,000 resting orders per stock. The real-data run is
+below.
 
 **Clock.** CNTVCT_EL0 ticks every 41.67 ns on the M1 (24 MHz), so every
 per-message number is a multiple of 41.67 ns and sub-100 ns values are only
@@ -108,6 +108,58 @@ Mach real-time scheduling band (`THREAD_TIME_CONSTRAINT_POLICY`) made it worse
 removed. Above ~2 M msg/s offered, the instrumented consumer (two counter
 reads with `isb` and two recorder writes per message) has too little headroom
 and queueing dominates again (median p99 0.65 ms at 2 M, saturated at 5 M).
+
+## Real NASDAQ data: first 7 hours of 30 Dec 2019 (pre-market + first 30 min of the session)
+
+**What was run.** The handler streamed the first 500 MB (524,288,000 bytes) of
+NASDAQ's public sample file `12302019.NASDAQ_ITCH50.gz` (the whole file is 3.5
+GB; downloaded with an HTTP Range request, `emi.nasdaq.com/ITCH/Nasdaq ITCH/`).
+That prefix unzips to 1,263,927,296 bytes = **40,286,372 messages, 03:04:32 to
+10:00:39 ET**: all of the pre-market and the first 30 minutes of the regular
+session, **not a full day** (no close, no later-day volume; per-message cost
+can differ at 15:00-16:00). The file is piped through `gunzip -c` into
+`feed_handler real -` in 4 MB chunks (`FrameSplitter` in `src/itch.hpp`
+reassembles frames across chunks, 6 chunk sizes tested); nothing uncompressed is
+ever on disk. Apple M1 8 GB laptop, other apps open, same build as above.
+Raw output: [`results/real_itch_2026-12-16.txt`](results/real_itch_2026-12-16.txt);
+reproduce with `scripts/real_day.sh`.
+
+| Real data, 40.3 M messages | Result |
+|---|---|
+| Parsed | 40,286,372 messages, 0 unknown types, 0 bad lengths, stream ends on a frame boundary |
+| Types | A 16.91 M, F 0.96 M, D 15.65 M, U 3.69 M, X 0.90 M, E 0.67 M, C 13 k, P 167 k, I 1.07 M, L 215 k, R 8,906, H 8,911, Y 8,933, Q 8,908, S 3, J 3, K 3, V 1 |
+| Book events (A F E C X D U) | 38,793,559 applied, **0 errors** (every execute / cancel / delete / replace referenced a live order) |
+| Symbols / books | 8,906 in the Stock Directory, 8,892 books touched; peak 1,716,981 live orders (flat capacity 4 Mi) |
+| Throughput, decode + book, 1 thread (gunzip wait excluded) | **8.0 M msg/s** (5.0 s busy for 40.3 M messages), vs 22.7 M msg/s on the synthetic stream |
+| Decode-to-book latency, 1 thread, no queue, per message | p50 125 ns, p90 375 ns, p99 667 ns, p99.9 2.0 us, p99.99 13 us, max 12.9 ms |
+| Decode -> SPSC -> book @ 1 M msg/s, median of 3 runs | p50 292 ns, p90 542 ns, **p99 118 us**, **p99.9 4.8 ms** |
+| same, 3 runs: p99 / p99.9 | 784 us / 5.3 ms, 118 us / 4.8 ms, 9.5 us / 3.2 ms |
+| Book update alone @ 1 M msg/s, median of 3 | p50 167 ns, p99 0.92 us, p99.9 2.0 us |
+
+Reading it:
+- **Slower and spikier than the synthetic stream, for known reasons.** Real
+  books are deep (AAPL 21,000 orders, 3,500 bid levels at 10:00) and 1.7 M
+  orders are live at once, so the working set no longer fits in cache: 8 M
+  msg/s instead of 22.7 M (the same effect as the 2^20 vs 2^18 capacity result
+  above). The 1 M msg/s open-loop latency has a median that matches the
+  synthetic run (292 ns vs 250 ns, tick 41.67 ns) but a much worse tail: the
+  book update alone is 0.9 us at p99, yet 26,000-116,000 involuntary context
+  switches per run (gunzip, the reader and this laptop's other apps share the
+  cores) put p99 anywhere between 9.5 us and 784 us and p99.9 at 3-5 ms. Do not
+  read these tail numbers as the handler's limit; they are this laptop's.
+- **Replay method.** The producer replays at a fixed 1 M messages/s regardless
+  of the real timestamps (real traffic is bursty: it is far below 1 M/s
+  pre-market and above it at the open). A read that had to wait for gunzip
+  re-bases the schedule, otherwise the source stall becomes a burst and the
+  test measures the queue filling (two earlier runs did that: p99 1.2-1.4 ms,
+  kept in the raw file's notes).
+- **Sanity check.** At 10-minute snapshots AAPL, MSFT, SPY, QQQ, TSLA and NVDA
+  have bid < ask with spreads of 1 cent to 50 cents and prices continuous from
+  one snapshot to the next (AAPL 289-290.5 pre-market, 286.5-287 at 10:00:00).
+  Not checked against an external price source. 7 illiquid micro-caps (PNRL,
+  MKD, IPDN, DNJR) show a crossed displayed book at some snapshots: the handler
+  does not model trading halts / Stock Trading Action, so stale orders of halted
+  names stay on the book. Not investigated further.
 
 ### SPSC queue alone
 
@@ -309,8 +361,9 @@ each operation; every queue of every level every 1,000 operations).
 
 ## Limitations
 
-- Feed handler: benchmarked on a synthetic ITCH stream only, never on a real
-  NASDAQ day. Lost UDP packets are detected, not recovered. No snapshot /
+- Feed handler: real-data run covers the first 7 hours (40.3 M messages, ending
+  10:00 ET) of one NASDAQ sample day, not a full day; the larger part of the
+  benchmarks above is synthetic. Lost UDP packets are detected, not recovered. No snapshot /
   recovery, no handling of trading halts or crosses beyond skipping them.
 - Latency numbers come from a laptop (macOS, no core pinning or isolation,
   other applications running, on battery), with a 41.67 ns clock tick.
@@ -356,6 +409,7 @@ quant-orderbook/
 ├── scripts/bench5.py        # Order book benchmark x5
 ├── scripts/bench_all.sh     # Every README number, with machine info
 ├── scripts/latency_runs.py  # Median / worst of N runs of a latency bench
+├── scripts/real_day.sh      # Real NASDAQ prefix streamed through gunzip
 ├── results/                 # Raw benchmark outputs
 ├── .github/workflows/ci.yml # gcc, clang, ASan+UBSan, TSan
 ├── CMakeLists.txt

@@ -5,6 +5,7 @@
 #include "itch.hpp"
 #include "itch_gen.hpp"
 #include "spsc_queue.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -353,6 +354,54 @@ static void test_flat_hash_churn() {
     std::puts("PASS 10 flat book hash table: 200k random add/reduce/delete == std::unordered_map");
 }
 
+// 11. Chunked framing (stdin / pipe mode): the same bytes fed in awkward chunk
+//     sizes (1, 2, 3, 7, 4093, 65537) give the same frames, events and final
+//     books as parse_stream on the whole buffer; a stream cut mid-frame (like a
+//     truncated .gz) delivers every complete frame and reports the tail.
+static void test_frame_splitter() {
+    GenParams p; p.messages = 200'000; p.stocks = 20; p.seed = 11;
+    GenResult g = Generator(p).run();
+    FastBookManager whole(1u << 17, 1u << 14, 64);
+    std::uint64_t whole_frames = 0;
+    {
+        auto sink = [&](const BookEvent& e) { whole.apply(e); };
+        EventBuilder<decltype(sink)> eb(sink);
+        whole_frames = parse_stream(g.bytes.data(), g.bytes.size(), eb).messages;
+    }
+    CHECK(whole_frames == g.frames && whole.errors() == 0);
+    for (std::size_t chunk : {std::size_t{1}, std::size_t{2}, std::size_t{3}, std::size_t{7},
+                              std::size_t{4093}, std::size_t{65537}}) {
+        FastBookManager mgr(1u << 17, 1u << 14, 64);
+        auto sink = [&](const BookEvent& e) { mgr.apply(e); };
+        EventBuilder<decltype(sink)> eb(sink);
+        std::uint64_t ok = 0, bad = 0;
+        auto frame = [&](const std::uint8_t* m, std::size_t len) {
+            if (parse_message(m, len, eb) == ParseStatus::Ok) ++ok; else ++bad;
+        };
+        FrameSplitter<decltype(frame)> fs(frame);
+        // chunk == 1 on 200k messages (~6 MB) is slow-ish but still well under a second
+        for (std::size_t off = 0; off < g.bytes.size(); off += chunk)
+            fs.feed(g.bytes.data() + off, std::min(chunk, g.bytes.size() - off));
+        CHECK(fs.pending() == 0 && ok == g.frames && bad == 0 && fs.frames() == g.frames);
+        CHECK(mgr.errors() == 0 && mgr.total_orders() == whole.total_orders());
+        for (std::uint16_t loc = 1; loc <= p.stocks; ++loc) {
+            CHECK(mgr.order_count(loc) == whole.order_count(loc));
+            CHECK(mgr.best_bid(loc) == whole.best_bid(loc) && mgr.best_ask(loc) == whole.best_ask(loc));
+        }
+    }
+    // truncated: cut inside the last frame, and inside a length prefix
+    for (std::size_t cut : {std::size_t{1}, std::size_t{5}, std::size_t{10}}) {
+        std::uint64_t n = 0;
+        auto frame = [&](const std::uint8_t*, std::size_t) { ++n; };
+        FrameSplitter<decltype(frame)> fs(frame);
+        const std::size_t size = g.bytes.size() - cut;
+        fs.feed(g.bytes.data(), size / 2);
+        fs.feed(g.bytes.data() + size / 2, size - size / 2);
+        CHECK(fs.pending() > 0 && n == g.frames - 1);
+    }
+    std::puts("PASS 11 FrameSplitter: 6 chunk sizes (1 B .. 64 KB) == whole-buffer parse; truncated tail reported");
+}
+
 int main() {
     test_golden_add_order();
     test_roundtrip_all_types();
@@ -364,6 +413,7 @@ int main() {
     test_flat_scenario();
     test_flat_generated();
     test_flat_hash_churn();
-    std::printf("\n=== ALL 10 ITCH/FEED TESTS PASSED (%d checks) ===\n", g_checks);
+    test_frame_splitter();
+    std::printf("\n=== ALL 11 ITCH/FEED TESTS PASSED (%d checks) ===\n", g_checks);
     return 0;
 }

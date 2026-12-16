@@ -2,6 +2,7 @@
 //
 //   feed_handler gen  <file> [messages=5000000] [stocks=100] [seed=42]
 //       Write a synthetic ITCH 5.0 BinaryFILE (see itch_gen.hpp).
+//   feed_handler real <file|-> inline|inline-lat|paced <rate> ...  (see cmd_real)
 //   feed_handler bench <file> [rate1 rate2 ...]
 //       Load the file into memory, then:
 //       1. parse_only   : decode + build events, discard        (1 thread)
@@ -272,14 +273,276 @@ static int cmd_bench(int argc, char** argv, const char* book_name) {
     return 0;
 }
 
+
+// ------------------------------------------------------------------ real data
+// `real <file|-> <pass> ...` streams a real NASDAQ BinaryFILE (e.g. the output
+// of `gunzip -c day.gz`, possibly truncated) in 4 MB chunks: the day is never
+// held in memory or on disk uncompressed.
+//   inline        decode + book on one thread. Throughput = messages / time
+//                 spent inside parse+apply only (time waiting for gunzip is
+//                 excluded). Also: per-type counts, books touched, errors,
+//                 top-of-book snapshots of liquid symbols every 10 simulated
+//                 minutes, crossed-book count.
+//   inline-lat    same, plus per-message decode+book latency (no queue):
+//                 timer read before parse_message, after apply.
+//   paced <rate>  producer (decode) -> SPSC -> consumer (book), open-loop at
+//                 <rate> msgs/s, per-message decode + queue + book latency
+//                 (the same definition as `bench`).
+// Trailing args: <max_events_hint> (pre-faults the latency buffers) and
+// <order_capacity> (default 4 Mi live orders).
+struct RealCounts {
+    std::uint64_t by_type[256] = {};
+    std::uint64_t frames = 0, unknown = 0, bad_length = 0;
+};
+
+struct SymbolTable {
+    char name[65536][9] = {};
+    std::vector<std::uint16_t> locates;  // every locate seen in a Stock Directory
+};
+
+template <typename Sink>
+struct RealHandler : EventBuilder<Sink> {
+    SymbolTable* syms;
+    FastBookManager* mgr;
+    RealHandler(Sink& s, SymbolTable* t, FastBookManager* m) : EventBuilder<Sink>(s), syms(t), mgr(m) {}
+    void on_stock_directory(const itch::StockDirectory& m) {
+        ++this->ignored;
+        if (!syms->name[m.h.locate][0]) syms->locates.push_back(m.h.locate);
+        std::memcpy(syms->name[m.h.locate], m.stock, 8);
+        for (int i = 7; i >= 0 && syms->name[m.h.locate][i] == ' '; --i) syms->name[m.h.locate][i] = 0;
+        if (mgr) mgr->prepare(m.h.locate);   // pre-size level arrays, as a production handler does at start of day
+    }
+};
+
+static void hms(std::uint64_t ns, char* out) {
+    const std::uint64_t s = ns / 1000000000ull;
+    std::snprintf(out, 32, "%02llu:%02llu:%02llu", (unsigned long long)(s / 3600), (unsigned long long)(s / 60 % 60),
+                  (unsigned long long)(s % 60));
+}
+
+static int cmd_real(int argc, char** argv) {
+    if (argc < 4) { std::fprintf(stderr, "usage: %s real <file|-> inline|inline-lat|paced <rate> [events_hint] [capacity]\n", argv[0]); return 2; }
+    std::FILE* in = std::strcmp(argv[2], "-") == 0 ? stdin : std::fopen(argv[2], "rb");
+    if (!in) { std::perror(argv[2]); return 1; }
+    const std::string pass = argv[3];
+    int ai = 4;
+    double rate = 0;
+    if (pass == "paced") rate = ai < argc ? std::strtod(argv[ai++], nullptr) : 1e6;
+    const std::size_t hint = ai < argc ? std::strtoull(argv[ai++], nullptr, 10) : 0;
+    const std::uint32_t cap = ai < argc ? static_cast<std::uint32_t>(std::strtoul(argv[ai++], nullptr, 10)) : (1u << 22);
+    prefer_fast_core();
+    std::printf("CLOCK source=%s ns_per_tick=%.2f read_cost_ns=%.1f\n", tsc::source_name(), tsc::ns_per_tick(),
+                tsc::read_cost_ns());
+
+    auto mgr = std::make_unique<FastBookManager>(cap, 1u << 20);
+    auto syms = std::make_unique<SymbolTable>();
+    RealCounts cnt;
+    std::vector<std::uint8_t> chunk(1u << 22);
+    std::uint64_t first_ts = 0, last_ts = 0, stream_bytes = 0;
+    std::vector<bool> touched(65536, false);
+    double busy_s = 0;
+
+    // ---- sanity snapshots (inline passes only)
+    const bool snap_on = pass != "paced";
+    constexpr std::uint64_t kSnapEvery = 600ull * 1000000000ull;
+    std::uint64_t next_snap = 0;
+    static const char* kWatch[] = {"AAPL", "MSFT", "SPY", "QQQ", "TSLA", "NVDA"};
+    std::uint64_t crossed_total = 0, locked_total = 0, two_sided_total = 0, snaps = 0;
+    auto find_locate = [&](const char* name) -> int {
+        for (std::uint16_t l : syms->locates) if (std::strcmp(syms->name[l], name) == 0) return l;
+        return -1;
+    };
+    auto snapshot = [&](std::uint64_t ts) {
+        char t[32]; hms(ts, t);
+        ++snaps;
+        std::uint64_t cr = 0, lk = 0, ts2 = 0;
+        for (std::uint16_t l : syms->locates) {
+            const std::uint32_t b = mgr->best_bid(l), a = mgr->best_ask(l);
+            if (b && a) {
+                ++ts2;
+                if (b > a) {
+                    ++cr;
+                    if (cr <= 3) std::printf("SNAP   crossed: %-8s bid=%.4f ask=%.4f\n", syms->name[l], b / 1e4, a / 1e4);
+                } else if (b == a) ++lk;
+            }
+        }
+        crossed_total += cr; locked_total += lk; two_sided_total += ts2;
+        std::printf("SNAP %s  two-sided books=%llu crossed=%llu locked=%llu\n", t, (unsigned long long)ts2,
+                    (unsigned long long)cr, (unsigned long long)lk);
+        for (const char* w : kWatch) {
+            const int l = find_locate(w);
+            if (l < 0) continue;
+            const std::uint32_t b = mgr->best_bid(static_cast<std::uint16_t>(l)), a = mgr->best_ask(static_cast<std::uint16_t>(l));
+            std::printf("SNAP   %-5s locate=%-5d bid=%10.4f ask=%10.4f spread=%9.4f orders=%zu bid_levels=%zu ask_levels=%zu\n", w, l,
+                        b / 1e4, a / 1e4, (a && b) ? (static_cast<double>(a) - b) / 1e4 : 0.0,
+                        mgr->order_count(static_cast<std::uint16_t>(l)),
+                        mgr->level_count(static_cast<std::uint16_t>(l), 0), mgr->level_count(static_cast<std::uint16_t>(l), 1));
+        }
+    };
+
+    LatencyRecorder rec(pass == "inline" ? 0 : hint), rec_apply(pass == "paced" ? hint : 0);
+    std::uint64_t t_msg0 = 0;   // inline-lat: stamp before decode
+
+    // ---- inline passes
+    auto inline_sink = [&](const BookEvent& e) {
+        if (pass == "inline-lat") {
+            mgr->apply(e);
+            rec.add(tsc::now() - t_msg0);
+        } else {
+            mgr->apply(e);
+        }
+        touched[e.locate] = true;
+        last_ts = e.itch_ts;
+        if (snap_on && e.itch_ts >= next_snap) {
+            if (next_snap == 0) next_snap = (e.itch_ts / kSnapEvery) * kSnapEvery;
+            snapshot(e.itch_ts);
+            next_snap += kSnapEvery;
+        }
+    };
+
+    if (pass == "inline" || pass == "inline-lat") {
+        RealHandler<decltype(inline_sink)> h(inline_sink, syms.get(), mgr.get());
+        const bool lat = pass == "inline-lat";
+        auto frame = [&](const std::uint8_t* m, std::size_t len) {
+            ++cnt.frames;
+            if (len) ++cnt.by_type[m[0]];
+            if (lat) t_msg0 = tsc::now();
+            switch (itch::parse_message(m, len, h)) {
+                case itch::ParseStatus::Ok: break;
+                case itch::ParseStatus::Unknown: ++cnt.unknown; break;
+                case itch::ParseStatus::BadLength: ++cnt.bad_length; break;
+            }
+        };
+        itch::FrameSplitter<decltype(frame)> fs(frame);
+        for (;;) {
+            const std::size_t n = std::fread(chunk.data(), 1, chunk.size(), in);
+            if (n == 0) break;
+            stream_bytes += n;
+            if (!first_ts && n >= 11) first_ts = itch::be48(chunk.data() + 2 + 5);
+            auto t0 = Clock::now();
+            fs.feed(chunk.data(), n);
+            busy_s += secs(t0, Clock::now());
+        }
+        std::printf("STREAM bytes=%llu frames=%llu truncated_tail_bytes=%zu\n", (unsigned long long)stream_bytes,
+                    (unsigned long long)cnt.frames, fs.pending());
+        std::printf("COVERAGE first_event_ts=");
+        char a[32]; hms(first_ts, a); std::printf("%s (S msg)  last_event_ts=", a);
+        hms(last_ts, a); std::printf("%s\n", a);
+        std::printf("TYPES");
+        for (int t = 0; t < 256; ++t) if (cnt.by_type[t]) std::printf(" %c=%llu", t, (unsigned long long)cnt.by_type[t]);
+        std::printf("\n");
+        std::uint64_t nt = 0;
+        for (bool b : touched) nt += b;
+        std::printf("PARSE ok=%llu unknown_type=%llu bad_length=%llu  book_events=%llu book_errors=%llu\n",
+                    (unsigned long long)(cnt.frames - cnt.unknown - cnt.bad_length), (unsigned long long)cnt.unknown,
+                    (unsigned long long)cnt.bad_length, (unsigned long long)h.events, (unsigned long long)mgr->errors());
+        std::printf("BOOKS symbols_in_directory=%zu books_touched=%llu peak_live_orders=%zu live_orders_at_end=%zu capacity=%u\n",
+                    syms->locates.size(), (unsigned long long)nt, mgr->peak_orders(), mgr->total_orders(), cap);
+        std::printf("SANITY snapshots=%llu two_sided_book_observations=%llu crossed=%llu locked=%llu\n",
+                    (unsigned long long)snaps, (unsigned long long)two_sided_total, (unsigned long long)crossed_total,
+                    (unsigned long long)locked_total);
+        if (pass == "inline")
+            std::printf("THROUGHPUT inline(real)  frames=%llu busy_s=%.2f %.2f Mmsg/s  (time spent in parse+apply only; "
+                        "decompression wait excluded; includes the cheap snapshot check)\n",
+                        (unsigned long long)cnt.frames, busy_s, static_cast<double>(cnt.frames) / busy_s / 1e6);
+        else {
+            rec.print_summary("real_decode_to_book(no queue)");
+            rec.print_histogram("real_decode_to_book(no queue)");
+        }
+        return mgr->errors() ? 1 : 0;
+    }
+
+    if (pass == "paced") {
+        auto q = std::make_unique<Queue>();
+        const double tick_ns = tsc::ns_per_tick();
+        const double period_ticks = rate > 0 ? 1e9 / rate / tick_ns : 0;
+        std::thread consumer([&] {
+            prefer_fast_core();
+            bool done = false;
+            auto handle = [&](const BookEvent& e) {
+                if (e.type == 0) { done = true; return; }
+                const std::uint64_t a0 = tsc::now();
+                mgr->apply(e);
+                const std::uint64_t a1 = tsc::now();
+                rec.add(a1 - e.t_enqueue);
+                rec_apply.add(a1 - a0);
+            };
+            while (!done) q->consume_all(handle);
+        });
+        std::uint64_t stamp = 0, start = 0;
+        auto sink = [&](const BookEvent& e) {
+            BookEvent c = e;
+            c.t_enqueue = stamp;
+            last_ts = e.itch_ts;
+            while (!q->try_push(c)) {}
+        };
+        RealHandler<decltype(sink)> h(sink, syms.get(), nullptr);  // no prepare(): book is owned by the consumer thread
+        auto frame = [&](const std::uint8_t* m, std::size_t len) {
+            if (period_ticks > 0) {
+                const auto due = start + static_cast<std::uint64_t>(static_cast<double>(cnt.frames) * period_ticks);
+                while (tsc::now() < due) {}
+            }
+            ++cnt.frames;
+            if (len) ++cnt.by_type[m[0]];
+            stamp = tsc::now();
+            switch (itch::parse_message(m, len, h)) {
+                case itch::ParseStatus::Ok: break;
+                case itch::ParseStatus::Unknown: ++cnt.unknown; break;
+                case itch::ParseStatus::BadLength: ++cnt.bad_length; break;
+            }
+        };
+        itch::FrameSplitter<decltype(frame)> fs(frame);
+        auto w0 = Clock::now();
+        start = tsc::now();
+        // Small reads (256 KB ~ 8,000 messages). Whenever fread() had to wait for
+        // gunzip, the schedule is re-based to "now": a stall of the SOURCE is not
+        // a burst to catch up (that would only measure the queue filling), while a
+        // stall of the consumer inside a chunk is still measured as queueing.
+        const std::size_t read_size = 256u << 10;
+        for (;;) {
+            const std::size_t n = std::fread(chunk.data(), 1, read_size, in);
+            if (n == 0) break;
+            stream_bytes += n;
+            if (period_ticks > 0) {
+                const std::uint64_t now = tsc::now();
+                const std::uint64_t due = start + static_cast<std::uint64_t>(static_cast<double>(cnt.frames) * period_ticks);
+                if (now > due) start += now - due;
+            }
+            fs.feed(chunk.data(), n);
+        }
+        BookEvent end{};
+        while (!q->try_push(end)) {}
+        consumer.join();
+        const double wall = secs(w0, Clock::now());
+        const OsCounters oc = OsCounters::now();
+        std::printf("STREAM bytes=%llu frames=%llu truncated_tail_bytes=%zu\n", (unsigned long long)stream_bytes,
+                    (unsigned long long)cnt.frames, fs.pending());
+        std::printf("PACED target=%.2f Mmsg/s achieved=%.2f Mmsg/s wall=%.1fs book_events=%llu book_errors=%llu "
+                    "os(whole run): minor_faults=%ld involuntary_ctx_switches=%ld\n",
+                    rate / 1e6, static_cast<double>(cnt.frames) / wall / 1e6, wall, (unsigned long long)mgr->applied(),
+                    (unsigned long long)mgr->errors(), oc.minflt, oc.nivcsw);
+        char nm[64];
+        std::snprintf(nm, sizeof nm, "real_tick_to_book@%.1fM/s", rate / 1e6);
+        rec.print_summary(nm);
+        rec.print_histogram(nm);
+        std::snprintf(nm, sizeof nm, "real_book_apply@%.1fM/s", rate / 1e6);
+        rec_apply.print_summary(nm);
+        return mgr->errors() ? 1 : 0;
+    }
+    std::fprintf(stderr, "unknown pass %s\n", pass.c_str());
+    return 2;
+}
+
 int main(int argc, char** argv) {
     if (argc >= 3 && std::strcmp(argv[1], "gen") == 0) return cmd_gen(argc, argv);
     if (argc >= 3 && std::strcmp(argv[1], "bench") == 0) return cmd_bench<FastBookManager>(argc, argv, "flat");
+    if (argc >= 3 && std::strcmp(argv[1], "real") == 0) return cmd_real(argc, argv);
     if (argc >= 3 && std::strcmp(argv[1], "bench-std") == 0) return cmd_bench<BookManager>(argc, argv, "std");
     std::fprintf(stderr,
                  "usage: %s gen <file> [messages] [stocks] [seed]\n"
                  "       %s bench     <file> [rate_msgs_per_s ...]   (flat, allocation-free book)\n"
+                 "       %s real <file|-> inline|inline-lat|paced <rate> [events_hint] [capacity]   (real NASDAQ stream)\n"
                  "       %s bench-std <file> [rate_msgs_per_s ...]   (std::map/list/unordered_map book)\n",
-                 argv[0], argv[0], argv[0]);
+                 argv[0], argv[0], argv[0], argv[0]);
     return 2;
 }

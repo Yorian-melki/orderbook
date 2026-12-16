@@ -1,0 +1,435 @@
+# Real NASDAQ TotalView-ITCH 5.0 run, 2026-12-16
+# Machine: Apple M1 MacBook, 8 GB, macOS 14.2.1, Apple clang 15, -O3, other apps open (load average ~3 during runs)
+# Input: https://emi.nasdaq.com/ITCH/Nasdaq%20ITCH/12302019.NASDAQ_ITCH50.gz  (NASDAQ's public sample day 12/30/2019, 3,524,013,057 bytes gz)
+#        only the first 524,288,000 bytes were downloaded (HTTP Range request), stored as data/12302019_first500MB.NASDAQ_ITCH50.gz (gitignored)
+# Pipeline: gunzip -c <file> 2>/dev/null | ./build/feed_handler real - <pass> ...   (never stored uncompressed; gunzip's
+#           'unexpected end of file' at the truncated end is expected; the stream ends cleanly on a frame boundary: truncated_tail_bytes=0)
+# Coverage: 1,263,927,296 bytes uncompressed = 40,286,372 messages, 03:04:32 -> 10:00:39 ET (pre-market + first 30 min of regular session)
+# Book: FastBookManager, capacity 4,194,304 live orders, 1,048,576 levels, prepare() per stock on its Stock Directory message (inline passes)
+
+################ PASS 1: inline (decode + book, 1 thread; throughput excludes time waiting for gunzip)
+# gunzip -c data/12302019_first500MB.NASDAQ_ITCH50.gz | ./build/feed_handler real - inline
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=17.0
+SNAP 04:00:00  two-sided books=0 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=    0.0000 ask=    0.0000 spread=   0.0000 orders=0 bid_levels=0 ask_levels=0
+SNAP   MSFT  locate=5291  bid=    0.0000 ask=    0.0000 spread=   0.0000 orders=0 bid_levels=0 ask_levels=0
+SNAP   SPY   locate=7451  bid=    0.0000 ask=    0.0000 spread=   0.0000 orders=0 bid_levels=0 ask_levels=0
+SNAP   QQQ   locate=6556  bid=    0.0000 ask=    0.0000 spread=   0.0000 orders=0 bid_levels=0 ask_levels=0
+SNAP   TSLA  locate=7992  bid=    0.0000 ask=    0.0000 spread=   0.0000 orders=0 bid_levels=0 ask_levels=0
+SNAP   NVDA  locate=5708  bid=    0.0000 ask=    0.0000 spread=   0.0000 orders=0 bid_levels=0 ask_levels=0
+SNAP 04:10:00  two-sided books=350 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  290.1000 ask=  290.4900 spread=   0.3900 orders=35 bid_levels=24 ask_levels=8
+SNAP   MSFT  locate=5291  bid=  159.2500 ask=  159.3800 spread=   0.1300 orders=35 bid_levels=26 ask_levels=4
+SNAP   SPY   locate=7451  bid=  323.0600 ask=  323.0800 spread=   0.0200 orders=16 bid_levels=8 ask_levels=7
+SNAP   QQQ   locate=6556  bid=  213.8400 ask=  213.8500 spread=   0.0100 orders=39 bid_levels=21 ask_levels=9
+SNAP   TSLA  locate=7992  bid=  431.4400 ask=  432.0000 spread=   0.5600 orders=71 bid_levels=27 ask_levels=23
+SNAP   NVDA  locate=5708  bid=  236.5800 ask=  236.8000 spread=   0.2200 orders=15 bid_levels=9 ask_levels=5
+SNAP 04:20:00  two-sided books=355 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  290.1000 ask=  290.3500 spread=   0.2500 orders=35 bid_levels=23 ask_levels=9
+SNAP   MSFT  locate=5291  bid=  159.1300 ask=  160.9900 spread=   1.8600 orders=37 bid_levels=30 ask_levels=4
+SNAP   SPY   locate=7451  bid=  322.9900 ask=  323.0600 spread=   0.0700 orders=16 bid_levels=7 ask_levels=7
+SNAP   QQQ   locate=6556  bid=  213.7700 ask=  213.7800 spread=   0.0100 orders=37 bid_levels=20 ask_levels=9
+SNAP   TSLA  locate=7992  bid=  431.7000 ask=  432.1500 spread=   0.4500 orders=84 bid_levels=31 ask_levels=25
+SNAP   NVDA  locate=5708  bid=  236.5800 ask=  236.8000 spread=   0.2200 orders=15 bid_levels=9 ask_levels=5
+SNAP 04:30:00  two-sided books=361 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  290.0600 ask=  290.2400 spread=   0.1800 orders=37 bid_levels=23 ask_levels=11
+SNAP   MSFT  locate=5291  bid=  159.1300 ask=  160.9900 spread=   1.8600 orders=41 bid_levels=33 ask_levels=4
+SNAP   SPY   locate=7451  bid=  323.0200 ask=  323.0800 spread=   0.0600 orders=20 bid_levels=10 ask_levels=8
+SNAP   QQQ   locate=6556  bid=  213.7400 ask=  213.7600 spread=   0.0200 orders=36 bid_levels=16 ask_levels=10
+SNAP   TSLA  locate=7992  bid=  432.5500 ask=  433.9900 spread=   1.4400 orders=100 bid_levels=44 ask_levels=24
+SNAP   NVDA  locate=5708  bid=  236.2000 ask=  236.8000 spread=   0.6000 orders=15 bid_levels=9 ask_levels=5
+SNAP 04:40:00  two-sided books=369 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.7800 ask=  289.8000 spread=   0.0200 orders=36 bid_levels=20 ask_levels=13
+SNAP   MSFT  locate=5291  bid=  159.1300 ask=  160.9900 spread=   1.8600 orders=41 bid_levels=32 ask_levels=4
+SNAP   SPY   locate=7451  bid=  322.9400 ask=  323.0100 spread=   0.0700 orders=21 bid_levels=9 ask_levels=8
+SNAP   QQQ   locate=6556  bid=  213.7100 ask=  213.7300 spread=   0.0200 orders=36 bid_levels=16 ask_levels=12
+SNAP   TSLA  locate=7992  bid=  432.7500 ask=  433.4400 spread=   0.6900 orders=117 bid_levels=48 ask_levels=38
+SNAP   NVDA  locate=5708  bid=  236.4000 ask=  236.8000 spread=   0.4000 orders=18 bid_levels=10 ask_levels=7
+SNAP 04:50:00  two-sided books=373 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.5000 ask=  289.9000 spread=   0.4000 orders=38 bid_levels=17 ask_levels=13
+SNAP   MSFT  locate=5291  bid=  159.0100 ask=  159.0500 spread=   0.0400 orders=35 bid_levels=26 ask_levels=5
+SNAP   SPY   locate=7451  bid=  322.9400 ask=  323.0100 spread=   0.0700 orders=21 bid_levels=9 ask_levels=8
+SNAP   QQQ   locate=6556  bid=  213.6900 ask=  213.7100 spread=   0.0200 orders=37 bid_levels=16 ask_levels=11
+SNAP   TSLA  locate=7992  bid=  432.7500 ask=  433.0000 spread=   0.2500 orders=124 bid_levels=47 ask_levels=39
+SNAP   NVDA  locate=5708  bid=  236.4000 ask=  236.8000 spread=   0.4000 orders=18 bid_levels=10 ask_levels=7
+SNAP 05:00:00  two-sided books=376 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.7400 ask=  289.9000 spread=   0.1600 orders=47 bid_levels=22 ask_levels=17
+SNAP   MSFT  locate=5291  bid=  158.9600 ask=  159.0200 spread=   0.0600 orders=39 bid_levels=27 ask_levels=5
+SNAP   SPY   locate=7451  bid=  322.9100 ask=  322.9600 spread=   0.0500 orders=23 bid_levels=8 ask_levels=9
+SNAP   QQQ   locate=6556  bid=  213.6200 ask=  213.6500 spread=   0.0300 orders=36 bid_levels=16 ask_levels=10
+SNAP   TSLA  locate=7992  bid=  431.5000 ask=  431.8700 spread=   0.3700 orders=129 bid_levels=42 ask_levels=42
+SNAP   NVDA  locate=5708  bid=  236.4000 ask=  236.8000 spread=   0.4000 orders=18 bid_levels=10 ask_levels=7
+SNAP 05:10:00  two-sided books=385 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.5600 ask=  289.7000 spread=   0.1400 orders=47 bid_levels=22 ask_levels=18
+SNAP   MSFT  locate=5291  bid=  158.9000 ask=  159.1000 spread=   0.2000 orders=34 bid_levels=26 ask_levels=4
+SNAP   SPY   locate=7451  bid=  322.8600 ask=  322.9300 spread=   0.0700 orders=20 bid_levels=10 ask_levels=9
+SNAP   QQQ   locate=6556  bid=  213.5800 ask=  213.6000 spread=   0.0200 orders=40 bid_levels=18 ask_levels=12
+SNAP   TSLA  locate=7992  bid=  431.0000 ask=  431.5000 spread=   0.5000 orders=131 bid_levels=40 ask_levels=43
+SNAP   NVDA  locate=5708  bid=  236.4000 ask=  236.8000 spread=   0.4000 orders=18 bid_levels=10 ask_levels=7
+SNAP 05:20:00  two-sided books=393 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.5000 ask=  289.7000 spread=   0.2000 orders=51 bid_levels=21 ask_levels=19
+SNAP   MSFT  locate=5291  bid=  158.8200 ask=  159.0000 spread=   0.1800 orders=36 bid_levels=27 ask_levels=5
+SNAP   SPY   locate=7451  bid=  322.8100 ask=  322.8800 spread=   0.0700 orders=23 bid_levels=8 ask_levels=8
+SNAP   QQQ   locate=6556  bid=  213.5400 ask=  213.5700 spread=   0.0300 orders=39 bid_levels=17 ask_levels=11
+SNAP   TSLA  locate=7992  bid=  431.0100 ask=  431.5000 spread=   0.4900 orders=142 bid_levels=48 ask_levels=43
+SNAP   NVDA  locate=5708  bid=  230.5000 ask=  236.8000 spread=   6.3000 orders=17 bid_levels=8 ask_levels=7
+SNAP 05:30:00  two-sided books=396 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.1000 ask=  289.5000 spread=   0.4000 orders=56 bid_levels=22 ask_levels=23
+SNAP   MSFT  locate=5291  bid=  158.8800 ask=  159.0000 spread=   0.1200 orders=37 bid_levels=28 ask_levels=5
+SNAP   SPY   locate=7451  bid=  322.8400 ask=  322.9100 spread=   0.0700 orders=21 bid_levels=10 ask_levels=9
+SNAP   QQQ   locate=6556  bid=  213.5300 ask=  213.5600 spread=   0.0300 orders=38 bid_levels=17 ask_levels=11
+SNAP   TSLA  locate=7992  bid=  431.1000 ask=  431.5000 spread=   0.4000 orders=146 bid_levels=48 ask_levels=44
+SNAP   NVDA  locate=5708  bid=  230.5000 ask=  236.8000 spread=   6.3000 orders=17 bid_levels=8 ask_levels=7
+SNAP 05:40:00  two-sided books=397 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.1700 ask=  289.6000 spread=   0.4300 orders=58 bid_levels=22 ask_levels=26
+SNAP   MSFT  locate=5291  bid=  158.8200 ask=  159.0000 spread=   0.1800 orders=36 bid_levels=27 ask_levels=4
+SNAP   SPY   locate=7451  bid=  322.6900 ask=  322.7600 spread=   0.0700 orders=24 bid_levels=8 ask_levels=9
+SNAP   QQQ   locate=6556  bid=  213.4100 ask=  213.4400 spread=   0.0300 orders=38 bid_levels=19 ask_levels=9
+SNAP   TSLA  locate=7992  bid=  431.1000 ask=  431.6000 spread=   0.5000 orders=156 bid_levels=60 ask_levels=45
+SNAP   NVDA  locate=5708  bid=  230.5000 ask=  236.7900 spread=   6.2900 orders=18 bid_levels=8 ask_levels=8
+SNAP 05:50:00  two-sided books=405 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.3700 ask=  289.6800 spread=   0.3100 orders=56 bid_levels=23 ask_levels=23
+SNAP   MSFT  locate=5291  bid=  158.8200 ask=  159.0000 spread=   0.1800 orders=36 bid_levels=26 ask_levels=5
+SNAP   SPY   locate=7451  bid=  322.7500 ask=  322.8100 spread=   0.0600 orders=22 bid_levels=10 ask_levels=9
+SNAP   QQQ   locate=6556  bid=  213.4800 ask=  213.5000 spread=   0.0200 orders=38 bid_levels=20 ask_levels=8
+SNAP   TSLA  locate=7992  bid=  431.1000 ask=  431.8000 spread=   0.7000 orders=161 bid_levels=61 ask_levels=44
+SNAP   NVDA  locate=5708  bid=  230.5000 ask=  236.7900 spread=   6.2900 orders=20 bid_levels=8 ask_levels=10
+SNAP 06:00:00  two-sided books=408 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.4200 ask=  289.7000 spread=   0.2800 orders=57 bid_levels=25 ask_levels=23
+SNAP   MSFT  locate=5291  bid=  158.8800 ask=  159.0000 spread=   0.1200 orders=35 bid_levels=26 ask_levels=5
+SNAP   SPY   locate=7451  bid=  322.7000 ask=  322.7400 spread=   0.0400 orders=22 bid_levels=10 ask_levels=9
+SNAP   QQQ   locate=6556  bid=  213.4300 ask=  213.4600 spread=   0.0300 orders=35 bid_levels=16 ask_levels=14
+SNAP   TSLA  locate=7992  bid=  431.4100 ask=  431.7600 spread=   0.3500 orders=164 bid_levels=61 ask_levels=46
+SNAP   NVDA  locate=5708  bid=  230.5000 ask=  236.7900 spread=   6.2900 orders=21 bid_levels=8 ask_levels=11
+SNAP 06:10:00  two-sided books=421 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.2500 ask=  289.4000 spread=   0.1500 orders=58 bid_levels=24 ask_levels=24
+SNAP   MSFT  locate=5291  bid=  158.8100 ask=  158.9400 spread=   0.1300 orders=40 bid_levels=28 ask_levels=8
+SNAP   SPY   locate=7451  bid=  322.5800 ask=  322.6400 spread=   0.0600 orders=34 bid_levels=15 ask_levels=14
+SNAP   QQQ   locate=6556  bid=  213.3600 ask=  213.3900 spread=   0.0300 orders=49 bid_levels=24 ask_levels=14
+SNAP   TSLA  locate=7992  bid=  430.4200 ask=  430.9800 spread=   0.5600 orders=156 bid_levels=55 ask_levels=47
+SNAP   NVDA  locate=5708  bid=  235.2500 ask=  236.7900 spread=   1.5400 orders=22 bid_levels=9 ask_levels=11
+SNAP 06:20:00  two-sided books=425 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.1500 ask=  289.3800 spread=   0.2300 orders=62 bid_levels=25 ask_levels=28
+SNAP   MSFT  locate=5291  bid=  158.7700 ask=  158.9400 spread=   0.1700 orders=37 bid_levels=25 ask_levels=8
+SNAP   SPY   locate=7451  bid=  322.5000 ask=  322.5600 spread=   0.0600 orders=34 bid_levels=17 ask_levels=13
+SNAP   QQQ   locate=6556  bid=  213.3000 ask=  213.3300 spread=   0.0300 orders=48 bid_levels=25 ask_levels=14
+SNAP   TSLA  locate=7992  bid=  429.6000 ask=  430.2000 spread=   0.6000 orders=161 bid_levels=59 ask_levels=46
+SNAP   NVDA  locate=5708  bid=  235.2500 ask=  236.7900 spread=   1.5400 orders=24 bid_levels=11 ask_levels=11
+SNAP 06:30:00  two-sided books=432 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.0400 ask=  289.4000 spread=   0.3600 orders=66 bid_levels=29 ask_levels=28
+SNAP   MSFT  locate=5291  bid=  158.7100 ask=  158.9400 spread=   0.2300 orders=36 bid_levels=24 ask_levels=7
+SNAP   SPY   locate=7451  bid=  322.5000 ask=  322.5700 spread=   0.0700 orders=34 bid_levels=16 ask_levels=14
+SNAP   QQQ   locate=6556  bid=  213.3000 ask=  213.3300 spread=   0.0300 orders=52 bid_levels=25 ask_levels=18
+SNAP   TSLA  locate=7992  bid=  429.5000 ask=  430.0000 spread=   0.5000 orders=165 bid_levels=62 ask_levels=46
+SNAP   NVDA  locate=5708  bid=  235.2500 ask=  236.7900 spread=   1.5400 orders=24 bid_levels=11 ask_levels=11
+SNAP 06:40:00  two-sided books=433 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.2100 ask=  289.7000 spread=   0.4900 orders=66 bid_levels=30 ask_levels=26
+SNAP   MSFT  locate=5291  bid=  158.8500 ask=  158.9400 spread=   0.0900 orders=36 bid_levels=24 ask_levels=8
+SNAP   SPY   locate=7451  bid=  322.6000 ask=  322.6600 spread=   0.0600 orders=35 bid_levels=16 ask_levels=15
+SNAP   QQQ   locate=6556  bid=  213.4100 ask=  213.4300 spread=   0.0200 orders=51 bid_levels=30 ask_levels=13
+SNAP   TSLA  locate=7992  bid=  429.2800 ask=  429.6000 spread=   0.3200 orders=165 bid_levels=61 ask_levels=47
+SNAP   NVDA  locate=5708  bid=  235.2500 ask=  236.7900 spread=   1.5400 orders=24 bid_levels=11 ask_levels=11
+SNAP 06:50:00  two-sided books=465 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.2600 ask=  289.5500 spread=   0.2900 orders=68 bid_levels=30 ask_levels=27
+SNAP   MSFT  locate=5291  bid=  158.7100 ask=  158.9400 spread=   0.2300 orders=39 bid_levels=25 ask_levels=10
+SNAP   SPY   locate=7451  bid=  322.6200 ask=  322.7100 spread=   0.0900 orders=32 bid_levels=13 ask_levels=15
+SNAP   QQQ   locate=6556  bid=  213.4300 ask=  213.4600 spread=   0.0300 orders=54 bid_levels=29 ask_levels=14
+SNAP   TSLA  locate=7992  bid=  429.9000 ask=  430.9900 spread=   1.0900 orders=169 bid_levels=64 ask_levels=47
+SNAP   NVDA  locate=5708  bid=  235.3000 ask=  236.7900 spread=   1.4900 orders=25 bid_levels=12 ask_levels=11
+SNAP 07:00:00  two-sided books=473 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.4000 ask=  289.6600 spread=   0.2600 orders=76 bid_levels=31 ask_levels=32
+SNAP   MSFT  locate=5291  bid=  157.0100 ask=  158.9400 spread=   1.9300 orders=39 bid_levels=24 ask_levels=11
+SNAP   SPY   locate=7451  bid=  322.6700 ask=  322.7400 spread=   0.0700 orders=32 bid_levels=15 ask_levels=14
+SNAP   QQQ   locate=6556  bid=  213.4400 ask=  213.4700 spread=   0.0300 orders=54 bid_levels=30 ask_levels=14
+SNAP   TSLA  locate=7992  bid=  429.8300 ask=  430.9900 spread=   1.1600 orders=181 bid_levels=71 ask_levels=49
+SNAP   NVDA  locate=5708  bid=  236.1000 ask=  236.5000 spread=   0.4000 orders=29 bid_levels=14 ask_levels=13
+SNAP 07:10:00  two-sided books=768 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.3500 ask=  289.6000 spread=   0.2500 orders=101 bid_levels=45 ask_levels=34
+SNAP   MSFT  locate=5291  bid=  158.7200 ask=  158.9400 spread=   0.2200 orders=49 bid_levels=30 ask_levels=12
+SNAP   SPY   locate=7451  bid=  322.7500 ask=  322.8100 spread=   0.0600 orders=46 bid_levels=26 ask_levels=16
+SNAP   QQQ   locate=6556  bid=  213.5200 ask=  213.5500 spread=   0.0300 orders=61 bid_levels=35 ask_levels=16
+SNAP   TSLA  locate=7992  bid=  430.6000 ask=  431.7000 spread=   1.1000 orders=205 bid_levels=92 ask_levels=46
+SNAP   NVDA  locate=5708  bid=  236.3000 ask=  236.7900 spread=   0.4900 orders=44 bid_levels=24 ask_levels=16
+SNAP 07:20:00  two-sided books=789 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.4500 ask=  289.5900 spread=   0.1400 orders=100 bid_levels=45 ask_levels=33
+SNAP   MSFT  locate=5291  bid=  157.4100 ask=  159.0000 spread=   1.5900 orders=48 bid_levels=31 ask_levels=11
+SNAP   SPY   locate=7451  bid=  322.7700 ask=  322.8300 spread=   0.0600 orders=48 bid_levels=27 ask_levels=16
+SNAP   QQQ   locate=6556  bid=  213.5300 ask=  213.5500 spread=   0.0200 orders=71 bid_levels=40 ask_levels=16
+SNAP   TSLA  locate=7992  bid=  430.5600 ask=  431.0000 spread=   0.4400 orders=216 bid_levels=96 ask_levels=51
+SNAP   NVDA  locate=5708  bid=  236.3000 ask=  236.7900 spread=   0.4900 orders=46 bid_levels=25 ask_levels=17
+SNAP 07:30:00  two-sided books=815 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.3600 ask=  289.8000 spread=   0.4400 orders=95 bid_levels=44 ask_levels=30
+SNAP   MSFT  locate=5291  bid=  157.4100 ask=  159.0000 spread=   1.5900 orders=48 bid_levels=31 ask_levels=11
+SNAP   SPY   locate=7451  bid=  322.7700 ask=  322.8400 spread=   0.0700 orders=45 bid_levels=25 ask_levels=17
+SNAP   QQQ   locate=6556  bid=  213.5100 ask=  213.5400 spread=   0.0300 orders=71 bid_levels=38 ask_levels=17
+SNAP   TSLA  locate=7992  bid=  430.5000 ask=  431.2000 spread=   0.7000 orders=211 bid_levels=95 ask_levels=48
+SNAP   NVDA  locate=5708  bid=  236.3000 ask=  236.7900 spread=   0.4900 orders=47 bid_levels=25 ask_levels=18
+SNAP 07:40:00  two-sided books=842 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.6100 ask=  289.8000 spread=   0.1900 orders=103 bid_levels=48 ask_levels=32
+SNAP   MSFT  locate=5291  bid=  158.8100 ask=  158.9900 spread=   0.1800 orders=51 bid_levels=32 ask_levels=12
+SNAP   SPY   locate=7451  bid=  322.8200 ask=  322.8900 spread=   0.0700 orders=46 bid_levels=27 ask_levels=15
+SNAP   QQQ   locate=6556  bid=  213.5900 ask=  213.6100 spread=   0.0200 orders=72 bid_levels=42 ask_levels=17
+SNAP   TSLA  locate=7992  bid=  430.5800 ask=  430.9000 spread=   0.3200 orders=216 bid_levels=88 ask_levels=52
+SNAP   NVDA  locate=5708  bid=  236.3000 ask=  236.5500 spread=   0.2500 orders=48 bid_levels=25 ask_levels=19
+SNAP 07:50:00  two-sided books=2143 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.5200 ask=  289.8500 spread=   0.3300 orders=102 bid_levels=47 ask_levels=32
+SNAP   MSFT  locate=5291  bid=  158.8100 ask=  159.0000 spread=   0.1900 orders=50 bid_levels=32 ask_levels=10
+SNAP   SPY   locate=7451  bid=  322.7900 ask=  322.8100 spread=   0.0200 orders=51 bid_levels=27 ask_levels=18
+SNAP   QQQ   locate=6556  bid=  213.5500 ask=  213.5700 spread=   0.0200 orders=88 bid_levels=40 ask_levels=19
+SNAP   TSLA  locate=7992  bid=  429.5100 ask=  430.2900 spread=   0.7800 orders=209 bid_levels=79 ask_levels=56
+SNAP   NVDA  locate=5708  bid=  236.3000 ask=  236.7900 spread=   0.4900 orders=50 bid_levels=26 ask_levels=19
+SNAP 08:00:00  two-sided books=2159 crossed=0 locked=0
+SNAP   AAPL  locate=13    bid=  289.6400 ask=  289.7300 spread=   0.0900 orders=109 bid_levels=48 ask_levels=37
+SNAP   MSFT  locate=5291  bid=  158.5300 ask=  158.8900 spread=   0.3600 orders=51 bid_levels=31 ask_levels=13
+SNAP   SPY   locate=7451  bid=  322.7300 ask=  322.7600 spread=   0.0300 orders=43 bid_levels=23 ask_levels=13
+SNAP   QQQ   locate=6556  bid=  213.5000 ask=  213.5100 spread=   0.0100 orders=70 bid_levels=34 ask_levels=16
+SNAP   TSLA  locate=7992  bid=  429.4300 ask=  429.7900 spread=   0.3600 orders=219 bid_levels=82 ask_levels=59
+SNAP   NVDA  locate=5708  bid=  236.3000 ask=  236.5000 spread=   0.2000 orders=53 bid_levels=26 ask_levels=22
+SNAP   crossed: PNRL     bid=1.4200 ask=1.3000
+SNAP 08:10:00  two-sided books=3816 crossed=1 locked=0
+SNAP   AAPL  locate=13    bid=  289.4200 ask=  289.6500 spread=   0.2300 orders=240 bid_levels=144 ask_levels=45
+SNAP   MSFT  locate=5291  bid=  158.7200 ask=  158.7800 spread=   0.0600 orders=163 bid_levels=104 ask_levels=23
+SNAP   SPY   locate=7451  bid=  322.7700 ask=  322.7900 spread=   0.0200 orders=88 bid_levels=53 ask_levels=26
+SNAP   QQQ   locate=6556  bid=  213.4700 ask=  213.5000 spread=   0.0300 orders=161 bid_levels=87 ask_levels=24
+SNAP   TSLA  locate=7992  bid=  429.5000 ask=  429.7400 spread=   0.2400 orders=314 bid_levels=137 ask_levels=76
+SNAP   NVDA  locate=5708  bid=  236.0000 ask=  236.5000 spread=   0.5000 orders=117 bid_levels=56 ask_levels=46
+SNAP   crossed: PNRL     bid=1.4200 ask=1.3000
+SNAP 08:20:00  two-sided books=3861 crossed=1 locked=0
+SNAP   AAPL  locate=13    bid=  289.5600 ask=  289.7300 spread=   0.1700 orders=251 bid_levels=147 ask_levels=49
+SNAP   MSFT  locate=5291  bid=  158.7100 ask=  158.8900 spread=   0.1800 orders=178 bid_levels=107 ask_levels=31
+SNAP   SPY   locate=7451  bid=  322.8700 ask=  322.8900 spread=   0.0200 orders=93 bid_levels=54 ask_levels=27
+SNAP   QQQ   locate=6556  bid=  213.5600 ask=  213.5700 spread=   0.0100 orders=158 bid_levels=87 ask_levels=23
+SNAP   TSLA  locate=7992  bid=  430.2000 ask=  430.3000 spread=   0.1000 orders=330 bid_levels=147 ask_levels=76
+SNAP   NVDA  locate=5708  bid=  235.8200 ask=  236.2000 spread=   0.3800 orders=127 bid_levels=58 ask_levels=50
+SNAP   crossed: PNRL     bid=1.4200 ask=1.3000
+SNAP 08:30:00  two-sided books=3887 crossed=1 locked=0
+SNAP   AAPL  locate=13    bid=  289.7500 ask=  289.8400 spread=   0.0900 orders=262 bid_levels=154 ask_levels=50
+SNAP   MSFT  locate=5291  bid=  158.7200 ask=  158.8400 spread=   0.1200 orders=182 bid_levels=107 ask_levels=32
+SNAP   SPY   locate=7451  bid=  322.8400 ask=  322.8500 spread=   0.0100 orders=70 bid_levels=42 ask_levels=19
+SNAP   QQQ   locate=6556  bid=  213.5100 ask=  213.5400 spread=   0.0300 orders=157 bid_levels=86 ask_levels=27
+SNAP   TSLA  locate=7992  bid=  430.7900 ask=  430.8000 spread=   0.0100 orders=350 bid_levels=158 ask_levels=75
+SNAP   NVDA  locate=5708  bid=  236.0500 ask=  236.3000 spread=   0.2500 orders=131 bid_levels=62 ask_levels=49
+SNAP   crossed: PNRL     bid=1.4200 ask=1.3000
+SNAP 08:40:00  two-sided books=7198 crossed=1 locked=0
+SNAP   AAPL  locate=13    bid=  289.7500 ask=  289.8400 spread=   0.0900 orders=274 bid_levels=162 ask_levels=52
+SNAP   MSFT  locate=5291  bid=  158.7500 ask=  158.8900 spread=   0.1400 orders=192 bid_levels=109 ask_levels=35
+SNAP   SPY   locate=7451  bid=  322.9100 ask=  322.9300 spread=   0.0200 orders=115 bid_levels=61 ask_levels=34
+SNAP   QQQ   locate=6556  bid=  213.5900 ask=  213.6000 spread=   0.0100 orders=197 bid_levels=103 ask_levels=24
+SNAP   TSLA  locate=7992  bid=  430.5000 ask=  431.0000 spread=   0.5000 orders=372 bid_levels=157 ask_levels=90
+SNAP   NVDA  locate=5708  bid=  236.0500 ask=  236.3000 spread=   0.2500 orders=137 bid_levels=64 ask_levels=52
+SNAP   crossed: MKD      bid=8.0100 ask=5.3800
+SNAP   crossed: PNRL     bid=1.4200 ask=1.3000
+SNAP 08:50:00  two-sided books=7269 crossed=2 locked=0
+SNAP   AAPL  locate=13    bid=  289.6200 ask=  289.8500 spread=   0.2300 orders=286 bid_levels=161 ask_levels=60
+SNAP   MSFT  locate=5291  bid=  158.7500 ask=  158.8900 spread=   0.1400 orders=196 bid_levels=111 ask_levels=36
+SNAP   SPY   locate=7451  bid=  322.9900 ask=  323.0000 spread=   0.0100 orders=116 bid_levels=65 ask_levels=30
+SNAP   QQQ   locate=6556  bid=  213.6700 ask=  213.6800 spread=   0.0100 orders=214 bid_levels=116 ask_levels=31
+SNAP   TSLA  locate=7992  bid=  430.9000 ask=  431.1000 spread=   0.2000 orders=385 bid_levels=159 ask_levels=94
+SNAP   NVDA  locate=5708  bid=  236.0000 ask=  236.3000 spread=   0.3000 orders=138 bid_levels=63 ask_levels=53
+SNAP   crossed: MKD      bid=8.0100 ask=5.3800
+SNAP   crossed: PNRL     bid=1.4200 ask=1.3000
+SNAP 09:00:00  two-sided books=7348 crossed=2 locked=0
+SNAP   AAPL  locate=13    bid=  289.7300 ask=  289.8300 spread=   0.1000 orders=391 bid_levels=200 ask_levels=73
+SNAP   MSFT  locate=5291  bid=  158.8100 ask=  158.8900 spread=   0.0800 orders=455 bid_levels=163 ask_levels=47
+SNAP   SPY   locate=7451  bid=  323.0000 ask=  323.0200 spread=   0.0200 orders=350 bid_levels=137 ask_levels=39
+SNAP   QQQ   locate=6556  bid=  213.6100 ask=  213.6300 spread=   0.0200 orders=226 bid_levels=120 ask_levels=33
+SNAP   TSLA  locate=7992  bid=  431.7500 ask=  431.8600 spread=   0.1100 orders=740 bid_levels=270 ask_levels=115
+SNAP   NVDA  locate=5708  bid=  236.2000 ask=  236.3000 spread=   0.1000 orders=144 bid_levels=67 ask_levels=54
+SNAP   crossed: MKD      bid=12.0000 ask=5.3800
+SNAP   crossed: PNRL     bid=1.4400 ask=1.3000
+SNAP 09:10:00  two-sided books=8605 crossed=2 locked=0
+SNAP   AAPL  locate=13    bid=  289.7500 ask=  289.8000 spread=   0.0500 orders=735 bid_levels=272 ask_levels=105
+SNAP   MSFT  locate=5291  bid=  158.7700 ask=  158.8800 spread=   0.1100 orders=1025 bid_levels=261 ask_levels=73
+SNAP   SPY   locate=7451  bid=  323.1000 ask=  323.1200 spread=   0.0200 orders=389 bid_levels=145 ask_levels=40
+SNAP   QQQ   locate=6556  bid=  213.6500 ask=  213.6600 spread=   0.0100 orders=289 bid_levels=142 ask_levels=38
+SNAP   TSLA  locate=7992  bid=  430.8500 ask=  431.1200 spread=   0.2700 orders=1563 bid_levels=399 ask_levels=172
+SNAP   NVDA  locate=5708  bid=  236.0000 ask=  236.2400 spread=   0.2400 orders=533 bid_levels=133 ask_levels=108
+SNAP   crossed: MKD      bid=12.0000 ask=5.3800
+SNAP   crossed: PNRL     bid=1.4400 ask=1.3000
+SNAP 09:20:00  two-sided books=8881 crossed=2 locked=0
+SNAP   AAPL  locate=13    bid=  289.8000 ask=  289.8800 spread=   0.0800 orders=771 bid_levels=284 ask_levels=117
+SNAP   MSFT  locate=5291  bid=  158.7500 ask=  158.9000 spread=   0.1500 orders=1028 bid_levels=263 ask_levels=73
+SNAP   SPY   locate=7451  bid=  323.1200 ask=  323.1400 spread=   0.0200 orders=414 bid_levels=149 ask_levels=46
+SNAP   QQQ   locate=6556  bid=  213.6500 ask=  213.6700 spread=   0.0200 orders=297 bid_levels=146 ask_levels=42
+SNAP   TSLA  locate=7992  bid=  430.7500 ask=  430.9000 spread=   0.1500 orders=1592 bid_levels=408 ask_levels=175
+SNAP   NVDA  locate=5708  bid=  235.8800 ask=  236.0000 spread=   0.1200 orders=544 bid_levels=140 ask_levels=111
+SNAP   crossed: MKD      bid=12.0000 ask=5.3800
+SNAP   crossed: PNRL     bid=1.4400 ask=1.3000
+SNAP 09:30:00  two-sided books=8885 crossed=2 locked=0
+SNAP   AAPL  locate=13    bid=  289.5300 ask=  289.7400 spread=   0.2100 orders=835 bid_levels=296 ask_levels=141
+SNAP   MSFT  locate=5291  bid=  158.8200 ask=  158.8300 spread=   0.0100 orders=1083 bid_levels=276 ask_levels=81
+SNAP   SPY   locate=7451  bid=  322.9500 ask=  322.9800 spread=   0.0300 orders=420 bid_levels=147 ask_levels=56
+SNAP   QQQ   locate=6556  bid=  213.5100 ask=  213.5300 spread=   0.0200 orders=322 bid_levels=153 ask_levels=52
+SNAP   TSLA  locate=7992  bid=  428.5000 ask=  429.1000 spread=   0.6000 orders=1614 bid_levels=406 ask_levels=198
+SNAP   NVDA  locate=5708  bid=  235.9600 ask=  236.0000 spread=   0.0400 orders=601 bid_levels=152 ask_levels=122
+SNAP   crossed: DNJR     bid=0.3996 ask=0.3700
+SNAP   crossed: IPDN     bid=0.9555 ask=0.9100
+SNAP   crossed: MKD      bid=12.0000 ask=5.3800
+SNAP 09:40:00  two-sided books=8889 crossed=6 locked=1
+SNAP   AAPL  locate=13    bid=  286.6400 ask=  286.7200 spread=   0.0800 orders=21825 bid_levels=3593 ask_levels=1134
+SNAP   MSFT  locate=5291  bid=  157.8500 ask=  157.8600 spread=   0.0100 orders=19328 bid_levels=2766 ask_levels=771
+SNAP   SPY   locate=7451  bid=  321.8300 ask=  321.8400 spread=   0.0100 orders=1714 bid_levels=516 ask_levels=196
+SNAP   QQQ   locate=6556  bid=  212.3000 ask=  212.3100 spread=   0.0100 orders=7546 bid_levels=2007 ask_levels=359
+SNAP   TSLA  locate=7992  bid=  415.6600 ask=  415.8700 spread=   0.2100 orders=12953 bid_levels=2016 ask_levels=960
+SNAP   NVDA  locate=5708  bid=  233.8900 ask=  234.0700 spread=   0.1800 orders=10885 bid_levels=1842 ask_levels=990
+SNAP   crossed: DNJR     bid=0.3996 ask=0.3700
+SNAP   crossed: IPDN     bid=0.9555 ask=0.9100
+SNAP   crossed: MKD      bid=12.0000 ask=5.3800
+SNAP 09:50:00  two-sided books=8889 crossed=6 locked=1
+SNAP   AAPL  locate=13    bid=  286.5100 ask=  286.5300 spread=   0.0200 orders=20873 bid_levels=3551 ask_levels=1075
+SNAP   MSFT  locate=5291  bid=  157.0800 ask=  157.0900 spread=   0.0100 orders=18541 bid_levels=2693 ask_levels=768
+SNAP   SPY   locate=7451  bid=  321.3800 ask=  321.3900 spread=   0.0100 orders=1763 bid_levels=499 ask_levels=199
+SNAP   QQQ   locate=6556  bid=  211.5700 ask=  211.5800 spread=   0.0100 orders=7194 bid_levels=1935 ask_levels=359
+SNAP   TSLA  locate=7992  bid=  411.4600 ask=  411.6000 spread=   0.1400 orders=12968 bid_levels=2022 ask_levels=986
+SNAP   NVDA  locate=5708  bid=  232.8500 ask=  233.0000 spread=   0.1500 orders=10443 bid_levels=1771 ask_levels=948
+SNAP   crossed: DNJR     bid=0.3996 ask=0.3700
+SNAP   crossed: IPDN     bid=0.9555 ask=0.9100
+SNAP   crossed: MKD      bid=12.0000 ask=5.3800
+SNAP 10:00:00  two-sided books=8890 crossed=7 locked=1
+SNAP   AAPL  locate=13    bid=  286.8300 ask=  286.8600 spread=   0.0300 orders=21027 bid_levels=3582 ask_levels=1067
+SNAP   MSFT  locate=5291  bid=  157.1600 ask=  157.1800 spread=   0.0200 orders=18616 bid_levels=2699 ask_levels=759
+SNAP   SPY   locate=7451  bid=  321.4600 ask=  321.4800 spread=   0.0200 orders=1677 bid_levels=513 ask_levels=193
+SNAP   QQQ   locate=6556  bid=  211.7200 ask=  211.7400 spread=   0.0200 orders=7213 bid_levels=1948 ask_levels=343
+SNAP   TSLA  locate=7992  bid=  414.2800 ask=  414.4600 spread=   0.1800 orders=13185 bid_levels=2070 ask_levels=955
+SNAP   NVDA  locate=5708  bid=  233.2200 ask=  233.3700 spread=   0.1500 orders=10457 bid_levels=1779 ask_levels=932
+STREAM bytes=1263927296 frames=40286372 truncated_tail_bytes=0
+COVERAGE first_event_ts=03:04:32 (S msg)  last_event_ts=10:00:39
+TYPES A=16906886 C=13423 D=15650988 E=671456 F=956173 H=8911 I=1074891 J=3 K=3 L=215091 P=167163 Q=8908 R=8906 S=3 U=3693217 V=1 X=901416 Y=8933
+PARSE ok=40286372 unknown_type=0 bad_length=0  book_events=38793559 book_errors=0
+BOOKS symbols_in_directory=8906 books_touched=8892 peak_live_orders=1716981 live_orders_at_end=1708363 capacity=4194304
+SANITY snapshots=37 two_sided_book_observations=101151 crossed=33 locked=3
+THROUGHPUT inline(real)  frames=40286372 busy_s=5.04 7.99 Mmsg/s  (time spent in parse+apply only; decompression wait excluded; includes the cheap snapshot check)
+( gunzip -c $F 2> /tmp/gz_err.txt | ./build/feed_handler real - inline; )  6.59s user 0.43s system 89% cpu 7.818 total
+
+################ PASS 2: inline-lat (per-message decode + book latency, no queue)
+# gunzip -c ... | ./build/feed_handler real - inline-lat 39200000      (SNAP lines identical to pass 1, omitted)
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.7
+STREAM bytes=1263927296 frames=40286372 truncated_tail_bytes=0
+COVERAGE first_event_ts=03:04:32 (S msg)  last_event_ts=10:00:39
+TYPES A=16906886 C=13423 D=15650988 E=671456 F=956173 H=8911 I=1074891 J=3 K=3 L=215091 P=167163 Q=8908 R=8906 S=3 U=3693217 V=1 X=901416 Y=8933
+PARSE ok=40286372 unknown_type=0 bad_length=0  book_events=38793559 book_errors=0
+BOOKS symbols_in_directory=8906 books_touched=8892 peak_live_orders=1716981 live_orders_at_end=1708363 capacity=4194304
+SANITY snapshots=37 two_sided_book_observations=101151 crossed=33 locked=3
+LATENCY real_decode_to_book(no queue) n=38793559 min=0.0 p50=125.0 p90=375.0 p99=666.7 p99.9=2000.0 p99.99=13125.0 max=12905125.0 mean=191.8 ns
+HISTOGRAM real_decode_to_book(no queue) (ns, log2 buckets)
+  [       0,       32)     490058   1.26% #
+  [      32,       64)    5490967  14.15% ###################
+  [      64,      128)   13884516  35.79% ##################################################
+  [     128,      256)   11282789  29.08% ########################################
+  [     256,      512)    6698161  17.27% ########################
+  [     512,     1024)     785777   2.03% ##
+  [    1024,     2048)     125053   0.32% #
+  [    2048,     4096)      23797   0.06% #
+  [    4096,     8192)       5977   0.02% #
+  [    8192,    16384)       3265   0.01% #
+  [   16384,    32768)       2024   0.01% #
+  [   32768,    65536)        652   0.00% #
+  [   65536,   131072)        269   0.00% #
+  [  131072,   262144)        137   0.00% #
+  [  262144,   524288)         64   0.00% #
+  [  524288,  1048576)         31   0.00% #
+  [ 1048576,  2097152)         15   0.00% #
+  [ 2097152,  4194304)          4   0.00% #
+  [ 4194304,  8388608)          1   0.00% #
+  [ 8388608, 16777216)          2   0.00% #
+
+################ PASS 3, run 1/3: paced 1 M msg/s, producer -> SPSC -> consumer (decode + queue + book)
+# gunzip -c ... | ./build/feed_handler real - paced 1000000 39200000
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=17.0
+STREAM bytes=1263927296 frames=40286372 truncated_tail_bytes=0
+PACED target=1.00 Mmsg/s achieved=0.96 Mmsg/s wall=42.0s book_events=38793559 book_errors=0 os(whole run): minor_faults=129858 involuntary_ctx_switches=115966
+LATENCY real_tick_to_book@1.0M/s n=38793559 min=41.7 p50=291.7 p90=708.3 p99=784458.3 p99.9=5275666.7 p99.99=12700708.3 max=16604083.3 mean=31278.4 ns
+HISTOGRAM real_tick_to_book@1.0M/s (ns, log2 buckets)
+  [       0,       32)          0   0.00% 
+  [      32,       64)         56   0.00% #
+  [      64,      128)    2783526   7.18% #########
+  [     128,      256)   14593637  37.62% #################################################
+  [     256,      512)   14737707  37.99% ##################################################
+  [     512,     1024)    3661940   9.44% ############
+  [    1024,     2048)     480506   1.24% #
+  [    2048,     4096)     393616   1.01% #
+  [    4096,     8192)     323168   0.83% #
+  [    8192,    16384)     304486   0.78% #
+  [   16384,    32768)     273002   0.70% #
+  [   32768,    65536)     230596   0.59% #
+  [   65536,   131072)     199425   0.51% #
+  [  131072,   262144)     174438   0.45% #
+  [  262144,   524288)     162408   0.42% #
+  [  524288,  1048576)     151058   0.39% #
+  [ 1048576,  2097152)     161268   0.42% #
+  [ 2097152,  4194304)     104185   0.27% #
+  [ 4194304,  8388608)      47321   0.12% #
+  [ 8388608, 16777216)      11216   0.03% #
+LATENCY real_book_apply@1.0M/s n=38793559 min=0.0 p50=208.3 p90=458.3 p99=916.7 p99.9=4125.0 p99.99=32375.0 max=5439708.3 mean=256.7 ns
+
+################ PASS 3, run 2/3: paced 1 M msg/s, producer -> SPSC -> consumer (decode + queue + book)
+# gunzip -c ... | ./build/feed_handler real - paced 1000000 39200000
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.7
+STREAM bytes=1263927296 frames=40286372 truncated_tail_bytes=0
+PACED target=1.00 Mmsg/s achieved=0.96 Mmsg/s wall=41.9s book_events=38793559 book_errors=0 os(whole run): minor_faults=119737 involuntary_ctx_switches=29411
+LATENCY real_tick_to_book@1.0M/s n=38793559 min=41.7 p50=291.7 p90=541.7 p99=118416.7 p99.9=4826375.0 p99.99=16687750.0 max=48420083.3 mean=22912.6 ns
+HISTOGRAM real_tick_to_book@1.0M/s (ns, log2 buckets)
+  [       0,       32)          0   0.00% 
+  [      32,       64)         52   0.00% #
+  [      64,      128)    3341684   8.61% ##########
+  [     128,      256)   15741084  40.58% ##################################################
+  [     256,      512)   15407199  39.72% ################################################
+  [     512,     1024)    3121722   8.05% #########
+  [    1024,     2048)     247630   0.64% #
+  [    2048,     4096)     169239   0.44% #
+  [    4096,     8192)     136681   0.35% #
+  [    8192,    16384)      86425   0.22% #
+  [   16384,    32768)      60930   0.16% #
+  [   32768,    65536)      51617   0.13% #
+  [   65536,   131072)      47999   0.12% #
+  [  131072,   262144)      54948   0.14% #
+  [  262144,   524288)      59120   0.15% #
+  [  524288,  1048576)      68533   0.18% #
+  [ 1048576,  2097152)      71084   0.18% #
+  [ 2097152,  4194304)      77151   0.20% #
+  [ 4194304,  8388608)      36365   0.09% #
+  [ 8388608, 16777216)      10462   0.03% #
+  [16777216, 33554432)       2263   0.01% #
+  [33554432, 67108864)       1371   0.00% #
+LATENCY real_book_apply@1.0M/s n=38793559 min=0.0 p50=166.7 p90=416.7 p99=708.3 p99.9=2041.7 p99.99=10166.7 max=14185958.3 mean=226.2 ns
+
+################ PASS 3, run 3/3: paced 1 M msg/s, producer -> SPSC -> consumer (decode + queue + book)
+# gunzip -c ... | ./build/feed_handler real - paced 1000000 39200000
+CLOCK source=cntvct_el0 ns_per_tick=41.67 read_cost_ns=10.7
+STREAM bytes=1263927296 frames=40286372 truncated_tail_bytes=0
+PACED target=1.00 Mmsg/s achieved=0.97 Mmsg/s wall=41.7s book_events=38793559 book_errors=0 os(whole run): minor_faults=88834 involuntary_ctx_switches=26373
+LATENCY real_tick_to_book@1.0M/s n=38793559 min=41.7 p50=291.7 p90=541.7 p99=9541.7 p99.9=3193750.0 p99.99=4973375.0 max=6106791.7 mean=10236.6 ns
+HISTOGRAM real_tick_to_book@1.0M/s (ns, log2 buckets)
+  [       0,       32)          0   0.00% 
+  [      32,       64)         45   0.00% #
+  [      64,      128)    3334013   8.59% ##########
+  [     128,      256)   15848248  40.85% ##################################################
+  [     256,      512)   15588054  40.18% #################################################
+  [     512,     1024)    3127086   8.06% #########
+  [    1024,     2048)     223045   0.57% #
+  [    2048,     4096)     146298   0.38% #
+  [    4096,     8192)     115215   0.30% #
+  [    8192,    16384)      69734   0.18% #
+  [   16384,    32768)      40649   0.10% #
+  [   32768,    65536)      32975   0.09% #
+  [   65536,   131072)      32954   0.08% #
+  [  131072,   262144)      35239   0.09% #
+  [  262144,   524288)      46298   0.12% #
+  [  524288,  1048576)      38843   0.10% #
+  [ 1048576,  2097152)      33344   0.09% #
+  [ 2097152,  4194304)      66864   0.17% #
+  [ 4194304,  8388608)      14655   0.04% #
+LATENCY real_book_apply@1.0M/s n=38793559 min=0.0 p50=166.7 p90=416.7 p99=708.3 p99.9=1666.7 p99.99=6333.3 max=3787458.3 mean=219.9 ns
+
+# NOTES
+# - Two earlier paced runs used 4 MB reads and no schedule re-basing: each fread() waiting for gunzip stalled the producer, then it
+#   caught up in a burst, so the queue filled (4,096 slots) and p99 read 1.2 ms / 1.4 ms (p90 62 us / 173 us). That measured the
+#   source stall, not the handler, so the paced pass now reads 256 KB at a time and re-bases the schedule after a read that had to wait.
+#   The three runs above use the corrected pass. A consumer stall inside a chunk is still counted as queueing.
+# - Paced latency is very run-dependent on this laptop: involuntary context switches 115,966 / 29,411 / 26,373 in the three runs,
+#   p99 784 us / 118 us / 9.5 us, p99.9 5.3 / 4.8 / 3.2 ms. Medians of the three: p50 292 ns, p90 542 ns, p99 118 us, p99.9 4.8 ms.
+# - Crossed books at snapshots: PNRL, MKD, IPDN, DNJR (illiquid micro-caps). The handler does not process Stock Trading Action
+#   ('H', 8,911 messages) or auction/halt state, so stale displayed orders of halted/IPO names can look crossed; not a book bug claim,
+#   not investigated further. 0 book errors (every E/X/D/U referenced a live order) is the stronger consistency check.
+# - AAPL / MSFT / SPY / QQQ / TSLA / NVDA top of book: bid < ask at every 10-minute snapshot, spreads 1-50 cents, prices continuous
+#   from one snapshot to the next (AAPL 289-290.5 pre-market, 286.5-287 at 10:00). Not compared with an external price source.

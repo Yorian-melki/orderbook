@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace orderbook::itch {
 
@@ -187,6 +188,56 @@ StreamStats parse_stream(const std::uint8_t* buf, std::size_t size, Handler& h) 
     st.bytes_consumed = off;
     return st;
 }
+
+// Incremental framing for a byte stream that arrives in arbitrary chunks
+// (a pipe from gunzip, a socket, a file read in blocks). Calls
+// `f(const uint8_t* msg, size_t len)` once per complete [len16][msg] frame, in
+// order. Frames inside one chunk are passed zero-copy; only a frame that
+// straddles two chunks is copied (into a 65,537-byte carry buffer).
+// pending() > 0 after the last feed() means the stream ended mid-frame.
+template <typename F>
+class FrameSplitter {
+public:
+    explicit FrameSplitter(F& f) : f_(f), carry_(2 + 65535) {}
+
+    void feed(const std::uint8_t* buf, std::size_t n) {
+        std::size_t off = 0;
+        while (carry_n_ > 0 && off < n) {   // finish the frame left over from the last chunk
+            const std::size_t need = carry_n_ < 2 ? 2 : 2 + be16(carry_.data());
+            if (carry_n_ < need) {
+                const std::size_t take = need - carry_n_ < n - off ? need - carry_n_ : n - off;
+                std::memcpy(carry_.data() + carry_n_, buf + off, take);
+                carry_n_ += take;
+                off += take;
+            }
+            // `need` may grow once the 2 length bytes are in: recompute before deciding
+            if (carry_n_ >= 2 && carry_n_ == 2 + std::size_t{be16(carry_.data())}) {
+                f_(carry_.data() + 2, carry_n_ - 2);
+                ++frames_;
+                carry_n_ = 0;
+            }
+        }
+        while (carry_n_ == 0 && off + 2 <= n) {
+            const std::size_t len = be16(buf + off);
+            if (off + 2 + len > n) break;
+            f_(buf + off + 2, len);
+            ++frames_;
+            off += 2 + len;
+        }
+        if (carry_n_ == 0 && off < n) {      // 1 byte, or an incomplete frame: keep it
+            std::memcpy(carry_.data(), buf + off, n - off);
+            carry_n_ = n - off;
+        }
+    }
+    std::size_t pending() const { return carry_n_; }
+    std::uint64_t frames() const { return frames_; }
+
+private:
+    F& f_;
+    std::vector<std::uint8_t> carry_;
+    std::size_t carry_n_ = 0;
+    std::uint64_t frames_ = 0;
+};
 
 // ---------------------------------------------------------------- encoders
 // Each writes one message (no length prefix) into `p` and returns its length.
