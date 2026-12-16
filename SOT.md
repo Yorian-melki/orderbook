@@ -51,3 +51,4 @@ Use this project to apply to quant internships.
 | Create README.md | ✓ complete |
 | Push to GitHub | ✓ public |
 | Fix duplicate-ID bug, O(1) cancel, batched benchmark (branch fix/correctness, 2026-12-01) | ✓ 14/14 tests |
+| SPSC queue, ITCH 5.0 feed handler, latency histograms, UDP replay, CI (branch feature/itch-feed-spsc, 2026-12-16) | ✓ 26 tests (14+5+7), ASan/UBSan + TSan clean locally; numbers in results/latest_2026-12-16.txt |
