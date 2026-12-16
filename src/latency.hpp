@@ -105,14 +105,23 @@ inline void prefer_fast_core() {
 #endif
 }
 
+
 // Stores every sample (ticks) and reports exact order statistics.
+// The constructor allocates AND touches `reserve` slots (resize, not reserve):
+// with a plain reserve() the first write to each fresh page takes a page fault
+// on the recording thread, i.e. the measurement itself would add tail latency.
 class LatencyRecorder {
 public:
-    explicit LatencyRecorder(std::size_t reserve = 0) { samples_.reserve(reserve); }
+    explicit LatencyRecorder(std::size_t reserve = 0) : samples_(reserve) {}
 
-    void add(std::uint64_t ticks) { samples_.push_back(ticks); sorted_ = false; }
-    std::size_t count() const { return samples_.size(); }
-    void clear() { samples_.clear(); sorted_ = false; }
+    void add(std::uint64_t ticks) {
+        if (n_ < samples_.size()) samples_[n_] = ticks;
+        else samples_.push_back(ticks);
+        ++n_;
+        sorted_ = false;
+    }
+    std::size_t count() const { return n_; }
+    void clear() { n_ = 0; sorted_ = false; }
 
     struct Summary {
         std::size_t n = 0;
@@ -122,6 +131,7 @@ public:
 
     Summary summarize() {
         Summary s;
+        trim();
         s.n = samples_.size();
         if (s.n == 0) return s;
         sort();
@@ -155,6 +165,7 @@ public:
 
     // ASCII histogram with log2-spaced buckets (in ns).
     void print_histogram(const char* name, int width = 50) {
+        trim();
         if (samples_.empty()) return;
         sort();
         const double k = tsc::ns_per_tick();
@@ -183,7 +194,9 @@ public:
 
 private:
     std::vector<std::uint64_t> samples_;
+    std::size_t n_ = 0;
     bool sorted_ = false;
+    void trim() { if (samples_.size() != n_) samples_.resize(n_); }
     void sort() {
         if (!sorted_) { std::sort(samples_.begin(), samples_.end()); sorted_ = true; }
     }
