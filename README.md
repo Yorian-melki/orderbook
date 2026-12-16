@@ -86,7 +86,7 @@ whichever OS preemption hit it (the worst run is in the raw file).
 Command: `python3 scripts/latency_runs.py 5 ./build/feed_handler bench build/synthetic.itch 1000000`
 (`bench-std` instead of `bench` runs the old book in the same binary).
 
-**Where the old 171 us p99 came from.** The std:: book's own service time has
+**Where the old p99 (131-171 us across runs) came from.** The std:: book's own service time has
 a heavy tail (p99.99 22-44 us, max several ms): one heap allocation per order
 and per new level, ~15,000 minor page faults during a single pass while
 malloc grows into fresh memory, plus node-based containers that miss cache.
